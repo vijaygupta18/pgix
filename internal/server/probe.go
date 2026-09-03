@@ -141,6 +141,7 @@ func probeCluster(ctx context.Context, s *Server, c *config.Cluster) *ClusterSta
 		}
 
 		ns.Reachable = true
+		st.Advice = append(st.Advice, node.Info.Warnings...)
 		ns.Role = string(node.Info.Role)
 		ns.Version = node.Info.ServerVersion
 		ns.VersionNum = node.Info.ServerVersionNum

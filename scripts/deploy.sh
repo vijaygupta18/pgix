@@ -7,6 +7,11 @@
 # It shows you the cluster and namespace it is about to change and waits for
 # you to confirm, because applying to the wrong cluster is an easy mistake to
 # make and an unpleasant one to discover.
+#
+# pgix listens on the pod's loopback address and has no Service, so the only
+# way in is `kubectl port-forward`, which already requires permission on the
+# namespace. That makes cluster RBAC the access control, instead of a token
+# shared with every pod that could reach a ClusterIP.
 
 set -euo pipefail
 
@@ -16,7 +21,6 @@ MANIFEST="${REPO_ROOT}/deploy/kubernetes/pgix.yaml"
 IMAGE=""
 NAMESPACE="pgix"
 CONTEXT=""
-TOKEN=""
 STORAGE_CLASS=""
 DRY_RUN=false
 ASSUME_YES=false
@@ -28,7 +32,6 @@ usage: ./scripts/deploy.sh --image <repo/pgix:tag> [options]
   --image IMAGE        container image to run (required)
   --namespace NAME     namespace to deploy into (default: pgix)
   --context NAME       kubectl context to use (default: the current one)
-  --token VALUE        access token (default: generated)
   --storage-class NAME storage class for the volume (default: the cluster's default)
   --dry-run            print what would be applied and change nothing
   --yes                skip the confirmation prompt
@@ -41,7 +44,6 @@ while [[ $# -gt 0 ]]; do
     --image) IMAGE="${2:-}"; shift 2 ;;
     --namespace) NAMESPACE="${2:-}"; shift 2 ;;
     --context) CONTEXT="${2:-}"; shift 2 ;;
-    --token) TOKEN="${2:-}"; shift 2 ;;
     --storage-class) STORAGE_CLASS="${2:-}"; shift 2 ;;
     --dry-run) DRY_RUN=true; shift ;;
     --yes) ASSUME_YES=true; shift ;;
@@ -60,13 +62,6 @@ KUBECTL=(kubectl)
 CURRENT_CONTEXT="${CONTEXT:-$("${KUBECTL[@]}" config current-context 2>/dev/null || echo unknown)}"
 SERVER="$("${KUBECTL[@]}" config view --minify -o jsonpath='{.clusters[0].cluster.server}' 2>/dev/null || echo unknown)"
 
-if [[ -z "$TOKEN" ]]; then
-  TOKEN="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-  GENERATED_TOKEN=true
-else
-  GENERATED_TOKEN=false
-fi
-
 # Fill in the manifest.
 RENDERED="$(mktemp)"
 trap 'rm -f "$RENDERED"' EXIT
@@ -74,7 +69,6 @@ trap 'rm -f "$RENDERED"' EXIT
 sed -e "s|PGIX_IMAGE|${IMAGE}|g" \
     -e "s|^  name: pgix$|  name: ${NAMESPACE}|" \
     -e "s|namespace: pgix|namespace: ${NAMESPACE}|g" \
-    -e "s|PGIX_TOKEN: \"REPLACE_ME\"|PGIX_TOKEN: \"${TOKEN}\"|" \
     "$MANIFEST" > "$RENDERED"
 
 if [[ -n "$STORAGE_CLASS" ]]; then
@@ -94,6 +88,7 @@ echo "  namespace: ${NAMESPACE}"
 echo "  image:     ${IMAGE}"
 echo "  replicas:  1"
 echo "  storage:   1Gi persistent volume${STORAGE_CLASS:+ (${STORAGE_CLASS})}"
+echo "  access:    port-forward only, no Service, no token"
 echo
 
 if [[ "$DRY_RUN" == true ]]; then
@@ -126,15 +121,12 @@ echo
 echo "pgix is running."
 echo
 echo "Open it:"
-echo "  kubectl -n ${NAMESPACE} port-forward svc/pgix 8777:8777"
-if [[ "$GENERATED_TOKEN" == true ]]; then
-  echo "  then visit http://127.0.0.1:8777/?token=${TOKEN}"
-  echo
-  echo "That token was generated for you. Read it back later with:"
-  echo "  kubectl -n ${NAMESPACE} get secret pgix -o jsonpath='{.data.PGIX_TOKEN}' | base64 -d"
-else
-  echo "  then visit http://127.0.0.1:8777/?token=<your token>"
-fi
+echo "  kubectl -n ${NAMESPACE} port-forward deploy/pgix 8777:8777"
+echo "  then visit http://127.0.0.1:8777/"
+echo
+echo "There is no token and no Service. pgix listens on the pod's loopback"
+echo "address, so a port-forward is the only way in, and that already requires"
+echo "permission on this namespace."
 echo
 echo "To point it at a database whose password should not be written to the volume,"
 echo "put the password in the secret and reference it in the connection string:"

@@ -38,10 +38,14 @@ type Info struct {
 	ReadAllStats           bool        `json:"pg_read_all_stats"`
 	Extensions             []Extension `json:"extensions"`
 	SharedPreloadLibraries string      `json:"shared_preload_libraries"`
-	TrackActivityQuerySize int         `json:"track_activity_query_size"`
-	StatsReset             *time.Time  `json:"stats_reset,omitempty"`
-	PSSStatsReset          *time.Time  `json:"pg_stat_statements_reset,omitempty"`
-	ServerNow              time.Time   `json:"server_now"`
+	// Warnings records what could not be read because the connected role
+	// lacks the privilege, so the interface can explain a partial picture
+	// rather than presenting it as a failure.
+	Warnings               []string   `json:"warnings,omitempty"`
+	TrackActivityQuerySize int        `json:"track_activity_query_size"`
+	StatsReset             *time.Time `json:"stats_reset,omitempty"`
+	PSSStatsReset          *time.Time `json:"pg_stat_statements_reset,omitempty"`
+	ServerNow              time.Time  `json:"server_now"`
 }
 
 // HasExtension reports whether name is installed on the node.
@@ -143,14 +147,25 @@ func Inspect(ctx context.Context, pool *pgxpool.Pool) (Info, error) {
 	if err := rows.Err(); err != nil {
 		return info, fmt.Errorf("extensions: %w", err)
 	}
+	// These two settings are useful but not essential, and reading them
+	// requires privileges an ordinary application role often does not have.
+	// A role that can read table statistics but not server settings is
+	// completely normal in production, and refusing to connect at all would
+	// turn a small gap into "cannot connect", which is both wrong and
+	// unhelpful. Note what is missing and carry on.
 	if err := pool.QueryRow(ctx, SQLSharedPreloadLibraries).Scan(&info.SharedPreloadLibraries); err != nil {
-		return info, fmt.Errorf("shared_preload_libraries: %w", err)
+		info.Warnings = append(info.Warnings,
+			"this role cannot read shared_preload_libraries, so pgix cannot tell whether "+
+				"pg_stat_statements is loaded; grant pg_read_all_settings to check")
 	}
 	if err := pool.QueryRow(ctx, SQLTrackActivityQuerySize).Scan(&info.TrackActivityQuerySize); err != nil {
-		return info, fmt.Errorf("track_activity_query_size: %w", err)
+		info.Warnings = append(info.Warnings,
+			"this role cannot read track_activity_query_size, so pgix cannot warn when "+
+				"sampled statements are being truncated")
 	}
 	if err := pool.QueryRow(ctx, SQLStatsReset).Scan(&info.StatsReset); err != nil {
-		return info, fmt.Errorf("stats_reset: %w", err)
+		info.Warnings = append(info.Warnings,
+			"this role cannot read pg_stat_database, so the age of the statistics is unknown")
 	}
 	if err := pool.QueryRow(ctx, SQLNow).Scan(&info.ServerNow); err != nil {
 		return info, fmt.Errorf("now(): %w", err)

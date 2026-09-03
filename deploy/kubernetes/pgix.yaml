@@ -1,23 +1,37 @@
 # pgix on Kubernetes.
 #
-# One pod, one volume, one service. The volume matters: pgix keeps the
-# databases you configure and the analyses it has run on disk, so without it a
-# restart loses everything you set up.
+# One pod and one volume. The volume matters: pgix keeps the databases you
+# configure and the analyses it has run on disk, so without it a restart loses
+# everything you set up.
 #
-# Apply with scripts/deploy.sh, which fills in the image and creates the
-# secrets, or edit the placeholders below and apply it yourself.
+# There is deliberately no Service. pgix listens on the pod's loopback
+# address, which `kubectl port-forward` can reach because it connects inside
+# the pod's own network namespace, and nothing else can. That makes cluster
+# RBAC the thing controlling access, rather than a shared token that every
+# other pod in the cluster could try.
+#
+#     kubectl -n pgix port-forward deploy/pgix 8777:8777
+#
+# The alternative, a ClusterIP service with token authentication, is reachable
+# by every pod in the cluster. If you need that, add --allow-remote and a
+# PGIX_TOKEN back, and create a Service.
+#
+# Apply with scripts/deploy.sh, or edit the placeholders below and apply it
+# yourself.
 ---
 apiVersion: v1
 kind: Namespace
 metadata:
   name: pgix
 ---
-# The access token, and any database passwords referenced from connection
-# strings as ${NAME}.
+# Database passwords, referenced from connection strings as ${NAME}.
 #
-# Keeping passwords here rather than in the configuration file means the
-# volume holds no secret at all, which is the better arrangement: a volume
-# gets snapshotted and backed up, and a secret does not travel with it.
+# Keeping them here rather than in the configuration file means the volume
+# holds no secret at all, which is the better arrangement: a volume gets
+# snapshotted and backed up, and a secret does not travel with it.
+#
+# No access token is needed. Nothing can reach the server except a
+# port-forward, which already requires permission on this namespace.
 apiVersion: v1
 kind: Secret
 metadata:
@@ -25,14 +39,13 @@ metadata:
   namespace: pgix
 type: Opaque
 stringData:
-  # Replace this. Anyone with it can read every database pgix is pointed at.
-  PGIX_TOKEN: "REPLACE_ME"
   # Optional: encrypts the configuration file at rest, for when connection
   # strings must carry their own passwords.
   # PGIX_CONFIG_KEY: "REPLACE_ME"
   #
   # Reference these from a connection string as ${PGPASSWORD_PROD}:
   # PGPASSWORD_PROD: "..."
+  PLACEHOLDER: ""
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -83,8 +96,9 @@ spec:
           imagePullPolicy: IfNotPresent
           args:
             - serve
-            - --listen=0.0.0.0:8777
-            - --allow-remote
+            # Loopback inside the pod. port-forward reaches this; other pods
+            # cannot, because they are in a different network namespace.
+            - --listen=127.0.0.1:8777
           ports:
             - name: http
               containerPort: 8777
@@ -110,20 +124,18 @@ spec:
               mountPath: /var/lib/pgix
             - name: tmp
               mountPath: /tmp
+          # These have to be exec probes. An httpGet probe is made by the
+          # kubelet against the pod's IP address, which a server bound to
+          # loopback does not answer; running the check inside the container
+          # is the only way to reach it.
           readinessProbe:
-            # /healthz is unauthenticated on purpose. Kubernetes does not
-            # expand environment variables inside probe headers, so a probe
-            # against an authenticated path sends the literal "$(PGIX_TOKEN)",
-            # is refused, and leaves the pod unready forever.
-            httpGet:
-              path: /healthz
-              port: http
+            exec:
+              command: [wget, --quiet, --spider, --timeout=3, http://127.0.0.1:8777/healthz]
             initialDelaySeconds: 2
             periodSeconds: 10
           livenessProbe:
-            httpGet:
-              path: /healthz
-              port: http
+            exec:
+              command: [wget, --quiet, --spider, --timeout=3, http://127.0.0.1:8777/healthz]
             initialDelaySeconds: 10
             periodSeconds: 20
       volumes:
@@ -132,20 +144,3 @@ spec:
             claimName: pgix-data
         - name: tmp
           emptyDir: {}
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: pgix
-  namespace: pgix
-spec:
-  # Deliberately not a LoadBalancer. pgix holds database credentials and has
-  # no user accounts, so reaching it should take a port-forward or an ingress
-  # you put authentication in front of.
-  type: ClusterIP
-  selector:
-    app.kubernetes.io/name: pgix
-  ports:
-    - name: http
-      port: 8777
-      targetPort: http
