@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/vijaygupta18/pgix/internal/config"
 	"github.com/robfig/cron/v3"
+	"github.com/vijaygupta18/pgix/internal/config"
 )
 
 // minimumGap is how recently a successful run must have finished for the

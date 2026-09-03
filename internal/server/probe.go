@@ -95,8 +95,9 @@ func (p *probeCache) close() {
 func (p *probeCache) refresh(ctx context.Context, s *Server, c *config.Cluster) *ClusterStatus {
 	p.mu.Lock()
 	if p.inflight[c.ID] {
+		st, ok := p.entries[c.ID]
 		p.mu.Unlock()
-		if st, ok := p.entries[c.ID]; ok {
+		if ok {
 			return st
 		}
 		return &ClusterStatus{State: "warning", Summary: "checking", CheckedAt: time.Now()}
