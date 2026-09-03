@@ -1,20 +1,26 @@
 package cmd
 
 import (
+	"context"
+	"time"
+
 	"github.com/spf13/cobra"
 
 	"github.com/pgix/pgix/internal/advisor"
 	"github.com/pgix/pgix/internal/collector"
 	"github.com/pgix/pgix/internal/report"
+	"github.com/pgix/pgix/internal/validator"
 )
 
 var analyzeOpts struct {
-	Source     string
-	MaxIndexes int
-	MinGain    float64
-	Validate   string
-	HotLimit   int
-	Partial    bool
+	Source          string
+	MaxIndexes      int
+	MinGain         float64
+	Validate        string
+	HotLimit        int
+	Partial         bool
+	ValidateQueries int
+	ValidateSeconds int
 }
 
 var analyzeCmd = &cobra.Command{
@@ -43,6 +49,8 @@ func init() {
 	f.Float64Var(&analyzeOpts.MinGain, "min-gain", 0, "drop recommendations whose score is below this")
 	f.StringVar(&analyzeOpts.Validate, "validate", "auto", "validate with hypopg: auto|hypopg|off")
 	f.IntVar(&analyzeOpts.HotLimit, "hot-tables", 20, "number of hot tables to show")
+	f.IntVar(&analyzeOpts.ValidateQueries, "validate-queries", 5, "queries to plan per candidate during validation")
+	f.IntVar(&analyzeOpts.ValidateSeconds, "validate-timeout", 60, "seconds allowed for the whole validation run")
 	f.BoolVar(&analyzeOpts.Partial, "partial", false, "propose partial indexes when a query pins a column to a literal")
 	rootCmd.AddCommand(analyzeCmd)
 }
@@ -67,7 +75,7 @@ func runAnalyze(cmd *cobra.Command) error {
 		tableOnlyReport(r, snaps)
 		return writeReport(r)
 	}
-	if err := workloadReport(r, snaps); err != nil {
+	if err := workloadReport(cmd.Context(), r, snaps); err != nil {
 		return err
 	}
 	return writeReport(r)
@@ -83,7 +91,7 @@ func tableOnlyReport(r *report.Report, snaps []*collector.Snapshot) {
 // workloadReport is the query-driven path: parse the workload, derive
 // candidates, score them and rank. When the workload yields nothing usable it
 // falls back to the table-only view rather than printing an empty report.
-func workloadReport(r *report.Report, snaps []*collector.Snapshot) error {
+func workloadReport(ctx context.Context, r *report.Report, snaps []*collector.Snapshot) error {
 	res := advisor.Missing(snaps, advisor.MissingOptions{
 		MinRows:            opts.MinRows,
 		MaxRecommendations: analyzeOpts.MaxIndexes,
@@ -103,8 +111,67 @@ func workloadReport(r *report.Report, snaps []*collector.Snapshot) error {
 
 	r.Mode = "heuristic"
 	r.Recommendations = res.Recommendations
+
+	// Ask the planner to confirm the recommendations when hypopg is present.
+	if validated, warns, err := validateRecommendations(ctx, r); err != nil {
+		return err
+	} else if validated != nil {
+		r.Recommendations = validated
+		r.Mode = "validated"
+		r.Warnings = append(r.Warnings, warns...)
+	}
 	// The hot-table list stays useful alongside recommendations: it shows
 	// pressure that no candidate addressed.
 	r.HotTables = advisor.HotTables(snaps, opts.MinRows, analyzeOpts.HotLimit)
 	return nil
+}
+
+// validateRecommendations proves recommendations against the planner using
+// hypopg, when the extension is installed and validation is not disabled.
+//
+// It returns nil when validation is skipped, so the caller keeps the
+// heuristic report rather than treating the skip as an error.
+func validateRecommendations(ctx context.Context, r *report.Report) ([]report.Recommendation, []string, error) {
+	if analyzeOpts.Validate == "off" {
+		return nil, nil, nil
+	}
+
+	// hypopg lives on one node; use the first that has it. A hypothetical
+	// index is session-local and costs the server nothing but planning time.
+	nodes, err := openNodes(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer closeNodes(nodes)
+
+	for _, n := range nodes {
+		if !n.Info.HasExtension("hypopg") {
+			continue
+		}
+		q, err := validator.Acquire(ctx, n.Pool)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer q.Release()
+
+		// GENERIC_PLAN, needed to plan statements that still contain
+		// parameter placeholders, arrived in PostgreSQL 16.
+		generic := n.Info.ServerVersionNum >= 160000
+		budget := validator.Budget{
+			MaxCandidates: analyzeOpts.MaxIndexes,
+			MaxQueriesPer: analyzeOpts.ValidateQueries,
+			Deadline:      time.Duration(analyzeOpts.ValidateSeconds) * time.Second,
+		}
+		logf("validating %d recommendation(s) with hypopg on %s", len(r.Recommendations), n.Info.Name)
+		return advisor.Validate(ctx, q, generic, r.Recommendations, budget)
+	}
+
+	if analyzeOpts.Validate == "hypopg" {
+		return nil, nil, exitWith(exitUnusable,
+			"--validate hypopg requested but the hypopg extension is not installed on any node")
+	}
+	return nil, []string{
+		"hypopg is not installed, so recommendations are heuristic estimates rather than planner-confirmed;" +
+			" install it with CREATE EXTENSION hypopg to have pgix prove each suggestion",
+	}, nil
 }
