@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pgix/pgix/internal/parser"
+	"github.com/vijaygupta18/pgix/internal/parser"
 )
 
 func shapeOf(t *testing.T, sql string) *parser.Shape {

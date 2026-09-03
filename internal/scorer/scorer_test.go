@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pgix/pgix/internal/candidates"
-	"github.com/pgix/pgix/internal/parser"
+	"github.com/vijaygupta18/pgix/internal/candidates"
+	"github.com/vijaygupta18/pgix/internal/parser"
 )
 
 // build assembles a candidate plus the statistics to score it against.

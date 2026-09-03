@@ -5,7 +5,7 @@ package collector
 import (
 	"time"
 
-	"github.com/pgix/pgix/internal/db"
+	"github.com/vijaygupta18/pgix/internal/db"
 )
 
 // Table is one row of pg_class joined with pg_stat_user_tables.

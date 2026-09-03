@@ -12,13 +12,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pgix/pgix/internal/advisor"
-	"github.com/pgix/pgix/internal/collector"
-	"github.com/pgix/pgix/internal/config"
-	"github.com/pgix/pgix/internal/db"
-	"github.com/pgix/pgix/internal/report"
-	"github.com/pgix/pgix/internal/validator"
-	"github.com/pgix/pgix/internal/workload"
+	"github.com/vijaygupta18/pgix/internal/advisor"
+	"github.com/vijaygupta18/pgix/internal/collector"
+	"github.com/vijaygupta18/pgix/internal/config"
+	"github.com/vijaygupta18/pgix/internal/db"
+	"github.com/vijaygupta18/pgix/internal/report"
+	"github.com/vijaygupta18/pgix/internal/validator"
+	"github.com/vijaygupta18/pgix/internal/workload"
 )
 
 // Trigger records who asked for a run.

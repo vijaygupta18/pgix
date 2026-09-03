@@ -24,9 +24,9 @@ ARG DATE=unknown
 RUN CGO_ENABLED=1 GOOS=linux go build \
       -ldflags "-s -w \
         -linkmode external -extldflags '-static' \
-        -X github.com/pgix/pgix/cmd.version=${VERSION} \
-        -X github.com/pgix/pgix/cmd.commit=${COMMIT} \
-        -X github.com/pgix/pgix/cmd.date=${DATE}" \
+        -X github.com/vijaygupta18/pgix/cmd.version=${VERSION} \
+        -X github.com/vijaygupta18/pgix/cmd.commit=${COMMIT} \
+        -X github.com/vijaygupta18/pgix/cmd.date=${DATE}" \
       -o /out/pgix . \
  && /out/pgix version
 

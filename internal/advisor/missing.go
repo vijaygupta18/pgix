@@ -5,12 +5,12 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/pgix/pgix/internal/candidates"
-	"github.com/pgix/pgix/internal/collector"
-	"github.com/pgix/pgix/internal/parser"
-	"github.com/pgix/pgix/internal/report"
-	"github.com/pgix/pgix/internal/scorer"
-	"github.com/pgix/pgix/internal/workload"
+	"github.com/vijaygupta18/pgix/internal/candidates"
+	"github.com/vijaygupta18/pgix/internal/collector"
+	"github.com/vijaygupta18/pgix/internal/parser"
+	"github.com/vijaygupta18/pgix/internal/report"
+	"github.com/vijaygupta18/pgix/internal/scorer"
+	"github.com/vijaygupta18/pgix/internal/workload"
 )
 
 // MissingOptions tunes the missing-index analysis.

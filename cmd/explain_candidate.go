@@ -9,10 +9,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/pgix/pgix/internal/candidates"
-	"github.com/pgix/pgix/internal/collector"
-	"github.com/pgix/pgix/internal/db"
-	"github.com/pgix/pgix/internal/validator"
+	"github.com/vijaygupta18/pgix/internal/candidates"
+	"github.com/vijaygupta18/pgix/internal/collector"
+	"github.com/vijaygupta18/pgix/internal/db"
+	"github.com/vijaygupta18/pgix/internal/validator"
 )
 
 var explainOpts struct {

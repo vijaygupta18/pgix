@@ -4,7 +4,7 @@
 //
 //   cd testdata/ecommerce && go run ./gen -dsn "$DSN" -scale 1
 //   cd testdata/ecommerce && go run ./workload -dsn "$DSN" -duration 30s
-module github.com/pgix/pgix/testdata/ecommerce
+module github.com/vijaygupta18/pgix/testdata/ecommerce
 
 go 1.26
 

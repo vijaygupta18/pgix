@@ -13,9 +13,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/pgix/pgix/internal/config"
-	"github.com/pgix/pgix/internal/server"
-	"github.com/pgix/pgix/web"
+	"github.com/vijaygupta18/pgix/internal/config"
+	"github.com/vijaygupta18/pgix/internal/server"
+	"github.com/vijaygupta18/pgix/web"
 )
 
 var serveOpts struct {

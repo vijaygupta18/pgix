@@ -21,8 +21,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pgix/pgix/internal/config"
-	"github.com/pgix/pgix/internal/load"
+	"github.com/vijaygupta18/pgix/internal/config"
+	"github.com/vijaygupta18/pgix/internal/load"
 )
 
 // Options configures the server.

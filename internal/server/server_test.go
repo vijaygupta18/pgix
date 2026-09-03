@@ -13,8 +13,8 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/pgix/pgix/internal/config"
-	"github.com/pgix/pgix/internal/report"
+	"github.com/vijaygupta18/pgix/internal/config"
+	"github.com/vijaygupta18/pgix/internal/report"
 )
 
 func newTestServer(t *testing.T) (*Server, http.Handler) {

@@ -1,4 +1,4 @@
-module github.com/pgix/pgix
+module github.com/vijaygupta18/pgix
 
 go 1.26.0
 

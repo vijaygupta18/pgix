@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/pgix/pgix/internal/db"
-	"github.com/pgix/pgix/internal/load"
-	"github.com/pgix/pgix/internal/parser"
+	"github.com/vijaygupta18/pgix/internal/db"
+	"github.com/vijaygupta18/pgix/internal/load"
+	"github.com/vijaygupta18/pgix/internal/parser"
 )
 
 // SampleOptions tunes a recording.

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pgix/pgix/internal/candidates"
+	"github.com/vijaygupta18/pgix/internal/candidates"
 )
 
 // fakeQuerier stands in for a database connection, returning canned plans.

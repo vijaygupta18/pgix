@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/pgix/pgix/internal/config"
+	"github.com/vijaygupta18/pgix/internal/config"
 )
 
 // ClusterView is what the sidebar and the overview render.

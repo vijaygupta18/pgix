@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pgix/pgix/internal/config"
-	"github.com/pgix/pgix/internal/db"
-	"github.com/pgix/pgix/internal/load"
+	"github.com/vijaygupta18/pgix/internal/config"
+	"github.com/vijaygupta18/pgix/internal/db"
+	"github.com/vijaygupta18/pgix/internal/load"
 )
 
 // NodeStatus is what the interface shows about one instance.

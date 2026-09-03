@@ -3,8 +3,8 @@ package cmd
 import (
 	"github.com/spf13/cobra"
 
-	"github.com/pgix/pgix/internal/advisor"
-	"github.com/pgix/pgix/internal/report"
+	"github.com/vijaygupta18/pgix/internal/advisor"
+	"github.com/vijaygupta18/pgix/internal/report"
 )
 
 var duplicatesCmd = &cobra.Command{

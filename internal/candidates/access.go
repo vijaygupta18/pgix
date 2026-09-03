@@ -3,7 +3,7 @@ package candidates
 import (
 	"strings"
 
-	"github.com/pgix/pgix/internal/parser"
+	"github.com/vijaygupta18/pgix/internal/parser"
 )
 
 // AccessMethod is the index type. Choosing it correctly matters as much as

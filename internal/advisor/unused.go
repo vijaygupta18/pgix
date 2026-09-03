@@ -6,9 +6,9 @@ import (
 	"sort"
 	"time"
 
-	"github.com/pgix/pgix/internal/collector"
-	"github.com/pgix/pgix/internal/ident"
-	"github.com/pgix/pgix/internal/report"
+	"github.com/vijaygupta18/pgix/internal/collector"
+	"github.com/vijaygupta18/pgix/internal/ident"
+	"github.com/vijaygupta18/pgix/internal/report"
 )
 
 // UnusedOptions tune the unused-index detector.

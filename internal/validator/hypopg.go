@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/pgix/pgix/internal/candidates"
+	"github.com/vijaygupta18/pgix/internal/candidates"
 )
 
 // SQL used to drive hypopg. These are function calls and EXPLAIN only: no

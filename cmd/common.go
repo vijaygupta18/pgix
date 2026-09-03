@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/pgix/pgix/internal/collector"
-	"github.com/pgix/pgix/internal/report"
+	"github.com/vijaygupta18/pgix/internal/collector"
+	"github.com/vijaygupta18/pgix/internal/report"
 )
 
 func collectorOptions(skipStatements bool) collector.Options {

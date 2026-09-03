@@ -5,7 +5,7 @@ package report
 import (
 	"time"
 
-	"github.com/pgix/pgix/internal/db"
+	"github.com/vijaygupta18/pgix/internal/db"
 )
 
 // Kind identifies which command produced the report.

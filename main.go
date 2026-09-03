@@ -4,7 +4,7 @@ package main
 import (
 	"os"
 
-	"github.com/pgix/pgix/cmd"
+	"github.com/vijaygupta18/pgix/cmd"
 )
 
 func main() {

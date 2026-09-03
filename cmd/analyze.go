@@ -6,11 +6,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/pgix/pgix/internal/advisor"
-	"github.com/pgix/pgix/internal/collector"
-	"github.com/pgix/pgix/internal/report"
-	"github.com/pgix/pgix/internal/validator"
-	"github.com/pgix/pgix/internal/workload"
+	"github.com/vijaygupta18/pgix/internal/advisor"
+	"github.com/vijaygupta18/pgix/internal/collector"
+	"github.com/vijaygupta18/pgix/internal/report"
+	"github.com/vijaygupta18/pgix/internal/validator"
+	"github.com/vijaygupta18/pgix/internal/workload"
 )
 
 var analyzeOpts struct {

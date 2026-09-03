@@ -9,8 +9,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/pgix/pgix/internal/load"
-	"github.com/pgix/pgix/internal/workload"
+	"github.com/vijaygupta18/pgix/internal/load"
+	"github.com/vijaygupta18/pgix/internal/workload"
 )
 
 var sampleOpts struct {

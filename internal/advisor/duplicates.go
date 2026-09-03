@@ -5,9 +5,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/pgix/pgix/internal/collector"
-	"github.com/pgix/pgix/internal/ident"
-	"github.com/pgix/pgix/internal/report"
+	"github.com/vijaygupta18/pgix/internal/collector"
+	"github.com/vijaygupta18/pgix/internal/ident"
+	"github.com/vijaygupta18/pgix/internal/report"
 )
 
 // colSig is the comparable identity of one key column.

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pgix/pgix/internal/config"
+	"github.com/vijaygupta18/pgix/internal/config"
 	"github.com/robfig/cron/v3"
 )
 

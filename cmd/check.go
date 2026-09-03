@@ -10,7 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/pgix/pgix/internal/db"
+	"github.com/vijaygupta18/pgix/internal/db"
 )
 
 // checkFinding is one line of the doctor report.

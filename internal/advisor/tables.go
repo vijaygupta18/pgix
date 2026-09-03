@@ -3,8 +3,8 @@ package advisor
 import (
 	"sort"
 
-	"github.com/pgix/pgix/internal/collector"
-	"github.com/pgix/pgix/internal/report"
+	"github.com/vijaygupta18/pgix/internal/collector"
+	"github.com/vijaygupta18/pgix/internal/report"
 )
 
 // HotTables ranks tables by sequential-scan pressure, summing counters across

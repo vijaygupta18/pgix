@@ -12,10 +12,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/pgix/pgix/internal/collector"
-	"github.com/pgix/pgix/internal/db"
-	"github.com/pgix/pgix/internal/report"
-	"github.com/pgix/pgix/internal/validator"
+	"github.com/vijaygupta18/pgix/internal/collector"
+	"github.com/vijaygupta18/pgix/internal/db"
+	"github.com/vijaygupta18/pgix/internal/report"
+	"github.com/vijaygupta18/pgix/internal/validator"
 )
 
 // These tests run the whole pipeline against a real PostgreSQL: build a schema

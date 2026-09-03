@@ -6,7 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/pgix/pgix/internal/db"
+	"github.com/vijaygupta18/pgix/internal/db"
 )
 
 // DefaultStatementLimit caps how many pg_stat_statements rows are read.

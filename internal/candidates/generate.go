@@ -4,7 +4,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/pgix/pgix/internal/parser"
+	"github.com/vijaygupta18/pgix/internal/parser"
 )
 
 // MaxKeyColumns caps composite width. Beyond about four columns an index is

@@ -76,7 +76,7 @@ has run on disk, so without it a restart loses everything you set up.
 To build from source instead:
 
 ```
-go install github.com/pgix/pgix@latest
+go install github.com/vijaygupta18/pgix@latest
 ```
 
 It is a single static binary with no runtime to install. The SQL parser is

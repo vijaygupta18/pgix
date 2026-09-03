@@ -6,9 +6,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/pgix/pgix/internal/candidates"
-	"github.com/pgix/pgix/internal/report"
-	"github.com/pgix/pgix/internal/validator"
+	"github.com/vijaygupta18/pgix/internal/candidates"
+	"github.com/vijaygupta18/pgix/internal/report"
+	"github.com/vijaygupta18/pgix/internal/validator"
 )
 
 // Validate replaces heuristic estimates with the planner's own verdict.

@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/pgix/pgix/internal/config"
+	"github.com/vijaygupta18/pgix/internal/config"
 )
 
 // routes registers every endpoint.
