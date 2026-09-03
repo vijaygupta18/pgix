@@ -102,7 +102,7 @@ func renderAnalyzeTable(w io.Writer, r *Report) {
 		tw := newTab(w)
 		fmt.Fprintln(tw, "#\tTABLE\tINDEX\tSCORE\tBENEFIT\tPENALTY\tEST SIZE\tCONF\tQUERIES\tVALIDATED")
 		for _, rec := range r.Recommendations {
-			validated := "no"
+			validated := "estimate"
 			if rec.Validated {
 				validated = "yes"
 				if rec.PlanUsesIndex != nil && !*rec.PlanUsesIndex {

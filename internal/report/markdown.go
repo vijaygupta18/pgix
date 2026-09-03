@@ -47,7 +47,7 @@ func RenderMarkdown(w io.Writer, r *Report) error {
 		fmt.Fprintln(w, "| # | Table | Index | Score | Benefit | Write penalty | Est. size | Confidence | Queries | Validated |")
 		fmt.Fprintln(w, "|---|---|---|---|---|---|---|---|---|---|")
 		for _, rec := range r.Recommendations {
-			validated := "no"
+			validated := "estimate"
 			if rec.Validated {
 				validated = "yes"
 				if rec.PlanUsesIndex != nil && !*rec.PlanUsesIndex {

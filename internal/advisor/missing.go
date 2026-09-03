@@ -123,6 +123,7 @@ func Missing(snaps []*collector.Snapshot, opts MissingOptions) MissingResult {
 	// Tables worth considering, chosen by scan pressure so a very wide
 	// schema does not turn into an unbounded analysis.
 	eligible := eligibleTables(merged, opts)
+	resolveSchema := schemaResolver(merged)
 
 	// Parse the workload once and keep the shapes for scoring.
 	shapes := map[string]*parser.Shape{}
@@ -176,6 +177,7 @@ func Missing(snaps []*collector.Snapshot, opts MissingOptions) MissingResult {
 			continue
 		}
 		res.Parsed++
+		shape.Qualify(resolveSchema)
 
 		fingerprint, err := parser.Fingerprint(st.Query)
 		if err != nil {
@@ -591,3 +593,39 @@ func formatSkipped(parsed, skipped int) string {
 
 // sprintf is a local alias so the file needs only one formatting import.
 func sprintf(format string, args ...any) string { return fmt.Sprintf(format, args...) }
+
+// schemaResolver maps a bare table name to the schema it lives in, using the
+// tables that were actually collected. Statements rarely name a schema, so
+// this is what connects a query to its statistics.
+//
+// When the same name exists in several schemas the query is ambiguous
+// without search_path, which the advisor does not know. public is preferred
+// because it is on every default search_path; failing that the lowest
+// schema name wins, so the choice is at least stable between runs.
+func schemaResolver(m mergedStats) func(name string) string {
+	bySchema := map[string][]string{}
+	for key := range m.tables {
+		dot := strings.LastIndex(key, ".")
+		if dot <= 0 {
+			continue
+		}
+		schema, name := key[:dot], key[dot+1:]
+		bySchema[name] = append(bySchema[name], schema)
+	}
+	return func(name string) string {
+		schemas := bySchema[name]
+		switch len(schemas) {
+		case 0:
+			return ""
+		case 1:
+			return schemas[0]
+		}
+		sort.Strings(schemas)
+		for _, s := range schemas {
+			if s == "public" {
+				return s
+			}
+		}
+		return schemas[0]
+	}
+}

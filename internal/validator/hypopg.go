@@ -289,7 +289,22 @@ func (v *Validator) validateOne(ctx context.Context, c *candidates.Candidate) (R
 		}
 	}
 
-	res.Validated = true
+	// A verdict needs at least one statement the planner actually saw with
+	// the index in place. When every statement failed to plan there is no
+	// verdict, and reporting "not used" would blame the index for a
+	// statement the planner never considered.
+	planned := 0
+	for _, qr := range res.Queries {
+		if qr.Skipped == "" {
+			planned++
+		}
+	}
+	if planned == 0 {
+		res.Validated = false
+		res.Note = "none of the covering statements could be planned, so this recommendation could not be confirmed against the planner"
+	} else {
+		res.Validated = true
+	}
 
 	// Drop this candidate's hypothetical index before returning, so the next
 	// candidate is judged against the same baseline.

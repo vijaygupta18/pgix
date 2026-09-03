@@ -250,3 +250,49 @@ func (s *Shape) String() string {
 	}
 	return b.String()
 }
+
+// Qualify resolves every table the statement left unqualified, rewriting the
+// table references, predicates and ordering columns to schema.name form.
+//
+// Statements read from pg_stat_statements almost never name a schema; they
+// rely on search_path, which the advisor cannot see. Statistics, on the other
+// hand, are always keyed by schema and table. Without this step the two never
+// meet, and a candidate on a bare table name is silently dropped as
+// belonging to no table at all. resolve is given the bare name and returns
+// the schema it lives in, or an empty string when it is unknown.
+func (s *Shape) Qualify(resolve func(name string) string) {
+	if s == nil || resolve == nil {
+		return
+	}
+	rename := map[string]string{}
+	for i := range s.Tables {
+		t := &s.Tables[i]
+		if t.Schema != "" {
+			continue
+		}
+		schema := resolve(t.Name)
+		if schema == "" {
+			continue
+		}
+		rename[t.Name] = schema + "." + t.Name
+		t.Schema = schema
+	}
+	if len(rename) == 0 {
+		return
+	}
+	for i := range s.Predicates {
+		if q, ok := rename[s.Predicates[i].Table]; ok {
+			s.Predicates[i].Table = q
+		}
+	}
+	for i := range s.OrderBy {
+		if q, ok := rename[s.OrderBy[i].Table]; ok {
+			s.OrderBy[i].Table = q
+		}
+	}
+	for i := range s.GroupBy {
+		if q, ok := rename[s.GroupBy[i].Table]; ok {
+			s.GroupBy[i].Table = q
+		}
+	}
+}

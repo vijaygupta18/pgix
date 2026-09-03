@@ -17,6 +17,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -92,7 +93,7 @@ func Explain(ctx context.Context, q Querier, sql string, generic bool) (Plan, er
 	}
 
 	var raw string
-	if err := q.QueryRow(ctx, prefix+sql).Scan(&raw); err != nil {
+	if err := q.QueryRow(ctx, prefix+plannable(sql)).Scan(&raw); err != nil {
 		return Plan{}, fmt.Errorf("explain: %w", err)
 	}
 	return parsePlan(raw)
@@ -174,4 +175,21 @@ func RenderPlanText(p Plan) string {
 		b.WriteString("\n  indexes: none")
 	}
 	return b.String()
+}
+
+// typedPlaceholder matches a typed literal whose value pg_stat_statements
+// has replaced with a placeholder: interval $2, date $1, timestamp $3.
+var typedPlaceholder = regexp.MustCompile(
+	`(?i)\b(interval|date|timestamptz|timestamp|timetz|time|numeric|decimal|text|jsonb|json|uuid|boolean|bool|bigint|integer|int|smallint|real|float8|float4|float|bytea|inet|cidr|macaddr|varchar|char|money|xml)\s+(\$\d+)\b`)
+
+// plannable rewrites a normalised statement into one the planner accepts.
+//
+// pg_stat_statements turns interval '7 days' into interval $2, which reads
+// naturally but is not SQL: a typed literal must be followed by a string,
+// and a placeholder is not one. The same value written as $2::interval is
+// equivalent and plans fine, so that is what the planner is given. Nothing
+// else about the statement changes, and the rewritten form is used only for
+// EXPLAIN.
+func plannable(sql string) string {
+	return typedPlaceholder.ReplaceAllString(sql, "$2::$1")
 }
