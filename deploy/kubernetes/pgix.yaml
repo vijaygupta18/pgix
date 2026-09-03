@@ -1,0 +1,149 @@
+# pgix on Kubernetes.
+#
+# One pod, one volume, one service. The volume matters: pgix keeps the
+# databases you configure and the analyses it has run on disk, so without it a
+# restart loses everything you set up.
+#
+# Apply with scripts/deploy.sh, which fills in the image and creates the
+# secrets, or edit the placeholders below and apply it yourself.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pgix
+---
+# The access token, and any database passwords referenced from connection
+# strings as ${NAME}.
+#
+# Keeping passwords here rather than in the configuration file means the
+# volume holds no secret at all, which is the better arrangement: a volume
+# gets snapshotted and backed up, and a secret does not travel with it.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pgix
+  namespace: pgix
+type: Opaque
+stringData:
+  # Replace this. Anyone with it can read every database pgix is pointed at.
+  PGIX_TOKEN: "REPLACE_ME"
+  # Optional: encrypts the configuration file at rest, for when connection
+  # strings must carry their own passwords.
+  # PGIX_CONFIG_KEY: "REPLACE_ME"
+  #
+  # Reference these from a connection string as ${PGPASSWORD_PROD}:
+  # PGPASSWORD_PROD: "..."
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pgix-data
+  namespace: pgix
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      # Configuration is tiny; the space is for saved analyses, which are
+      # pruned to the last twenty per database.
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pgix
+  namespace: pgix
+  labels:
+    app.kubernetes.io/name: pgix
+spec:
+  # Exactly one. Two would each keep their own schedule and analyse the same
+  # databases twice, and both would want the same volume.
+  replicas: 1
+  strategy:
+    # ReadWriteOnce means the new pod cannot mount the volume until the old
+    # one lets go.
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pgix
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pgix
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: pgix
+          image: PGIX_IMAGE
+          imagePullPolicy: IfNotPresent
+          args:
+            - serve
+            - --listen=0.0.0.0:8777
+            - --allow-remote
+          ports:
+            - name: http
+              containerPort: 8777
+          envFrom:
+            - secretRef:
+                name: pgix
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              # Analysis parses the workload and can be briefly busy; the
+              # steady state is far below this.
+              cpu: "1"
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/pgix
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /api/settings
+              port: http
+              httpHeaders:
+                - name: Authorization
+                  value: Bearer $(PGIX_TOKEN)
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: pgix-data
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pgix
+  namespace: pgix
+spec:
+  # Deliberately not a LoadBalancer. pgix holds database credentials and has
+  # no user accounts, so reaching it should take a port-forward or an ingress
+  # you put authentication in front of.
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: pgix
+  ports:
+    - name: http
+      port: 8777
+      targetPort: http

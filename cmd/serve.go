@@ -53,7 +53,8 @@ func init() {
 	f.BoolVar(&serveOpts.Open, "open", false, "open a browser once the server is ready")
 	f.BoolVar(&serveOpts.AllowRemote, "allow-remote", false,
 		"allow binding a non-loopback address, which requires an access token")
-	f.StringVar(&serveOpts.Token, "token", "", "access token to require (generated when --allow-remote is used)")
+	f.StringVar(&serveOpts.Token, "token", os.Getenv("PGIX_TOKEN"),
+		"access token to require, or PGIX_TOKEN (generated when --allow-remote is used and neither is set)")
 	rootCmd.AddCommand(serveCmd)
 }
 

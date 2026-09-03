@@ -30,3 +30,15 @@ tidy:
 
 clean:
 	rm -rf bin dist
+
+docker:
+	docker build -t pgix:$(VERSION) --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) .
+
+docker-run: docker
+	docker run --rm -p 8777:8777 -v pgix-data:/var/lib/pgix -e PGIX_TOKEN=local pgix:$(VERSION)
+
+publish:
+	./scripts/publish.sh $(NAMESPACE) $(VERSION)
+
+deploy:
+	./scripts/deploy.sh --image $(IMAGE)
