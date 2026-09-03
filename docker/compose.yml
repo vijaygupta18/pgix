@@ -1,0 +1,24 @@
+# Single-node PostgreSQL 16 with hypopg + pg_stat_statements.
+#
+#   docker compose -f docker/compose.yml up -d --build
+#   psql "postgres://pgix:pgix@localhost:5499/pgix"
+#
+# Host port 5499 is used to avoid clashing with a local Postgres on 5432.
+services:
+  postgres:
+    build: .
+    image: pgix/postgres:16
+    container_name: pgix-pg16
+    environment:
+      POSTGRES_USER: pgix
+      POSTGRES_PASSWORD: pgix
+      POSTGRES_DB: pgix
+    ports:
+      - "5499:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pgix -d pgix"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    tmpfs:
+      - /var/lib/postgresql/data
