@@ -141,7 +141,7 @@ async function mountTab(panel, state, tab) {
   clear(panel);
   switch (tab) {
     case 'recommendations':
-      panel.append(renderRecommendations(state.run));
+      panel.append(renderRecommendations(state.run, (seconds) => startRun(state, seconds)));
       break;
     case 'unused':
       panel.append(renderUnused(state.run));
@@ -335,12 +335,13 @@ function rate(cell, value) {
 
 // -------------------------------------------------------------- run an analysis
 
-async function startRun(state) {
+async function startRun(state, sampleSeconds = 0) {
   const button = document.getElementById('run-analysis');
   if (button) { button.disabled = true; button.textContent = 'Starting…'; }
 
   try {
-    const run = await api.post(`/api/clusters/${encodeURIComponent(state.id)}/analyze`, {});
+    const run = await api.post(`/api/clusters/${encodeURIComponent(state.id)}/analyze`,
+      sampleSeconds ? { sample_seconds: sampleSeconds } : {});
     showProgress(state, run);
   } catch (err) {
     toast(err.message, 'error');
@@ -356,15 +357,23 @@ function showProgress(state, run) {
 
   const list = h('ul', { class: 'phases' });
   const heading = h('h2', { style: 'margin-top:0' }, text('Analysing'));
+  const progress = h('div', { class: 'hint', style: 'margin:8px 0' });
   const note = h('div', { class: 'hint' },
     text('One pass over the statistics produces all three reports, so your server is only read once.'));
-  const card = h('div', { class: 'card' }, heading, list, note);
+  const cancel = h('button', {
+    class: 'btn btn-sm',
+    style: 'margin-top:12px',
+    onclick: async () => {
+      try { await api.delete(`/api/runs/${encodeURIComponent(run.id)}`); } catch { /* already finished */ }
+    },
+  }, text('Stop'));
+  const card = h('div', { class: 'card' }, heading, list, progress, note, cancel);
 
   clear(panel);
   panel.append(card);
 
   const knownPhases = [
-    'connecting', 'reading statistics', 'reading the workload',
+    'connecting', 'reading statistics', 'watching queries', 'reading the workload',
     'parsing queries', 'proposing indexes', 'scoring', 'confirming with the planner',
   ];
   const items = new Map();
@@ -386,6 +395,19 @@ function showProgress(state, run) {
         item.className = 'phase' + (active ? ' active' : done ? ' done' : '');
         item.firstChild.textContent = done ? '✓' : active ? '›' : '·';
       });
+
+      // A recording takes minutes, so say what it has seen so far rather
+      // than leaving a phase list sitting still.
+      setText(progress, update.sample_progress || '');
+
+      if (update.status === 'canceled') {
+        stop();
+        clear(panel);
+        panel.append(h('div', { class: 'notice notice-warn' }, text('Analysis stopped.')));
+        const button = document.getElementById('run-analysis');
+        if (button) { button.disabled = false; button.textContent = 'Run analysis'; }
+        return;
+      }
 
       if (update.status === 'complete') {
         stop();

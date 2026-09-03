@@ -18,6 +18,7 @@ import (
 	"github.com/pgix/pgix/internal/db"
 	"github.com/pgix/pgix/internal/report"
 	"github.com/pgix/pgix/internal/validator"
+	"github.com/pgix/pgix/internal/workload"
 )
 
 // Trigger records who asked for a run.
@@ -39,6 +40,15 @@ var phases = []string{
 	"scoring",
 	"confirming with the planner",
 }
+
+// phaseSampling is used instead of "reading the workload" when the run is
+// watching live queries rather than reading pg_stat_statements.
+const phaseSampling = "watching queries"
+
+// maxSampleDuration bounds a recording started from the interface. Sampling
+// is cheap per tick but runs continuously, and an unbounded recording started
+// by a stray click would keep querying somebody's server for hours.
+const maxSampleDuration = 15 * time.Minute
 
 // RunStatus is the state of an analysis.
 type RunStatus string
@@ -68,6 +78,13 @@ type Run struct {
 	// Changes marks what is new since the previous run, which is far more
 	// actionable than a list that looks the same every day.
 	Changes *RunChanges `json:"changes,omitempty"`
+	// SampleFor is how long this run watches live queries before analysing,
+	// for databases without pg_stat_statements. Zero reads the workload from
+	// the server's own statistics instead.
+	SampleFor time.Duration `json:"sample_for_ns,omitempty"`
+	// SampleProgress is filled in while a recording is running so the
+	// interface can show something during a wait measured in minutes.
+	SampleProgress string `json:"sample_progress,omitempty"`
 }
 
 // RunChanges summarises the difference from the previous completed run.
@@ -279,6 +296,11 @@ func sanitizeID(s string) string {
 // one already in flight rather than doubling the load, which is the same
 // reasoning that keeps the live loop from queueing ticks.
 func (s *Server) startAnalysis(c *config.Cluster, trigger Trigger) (*Run, bool) {
+	return s.startAnalysisFor(c, trigger, 0)
+}
+
+// startAnalysisFor begins a run, optionally recording live queries first.
+func (s *Server) startAnalysisFor(c *config.Cluster, trigger Trigger, sampleFor time.Duration) (*Run, bool) {
 	s.runs.mu.Lock()
 	for _, lr := range s.runs.live {
 		if lr.run.ClusterID == c.ID && !lr.done {
@@ -286,6 +308,10 @@ func (s *Server) startAnalysis(c *config.Cluster, trigger Trigger) (*Run, bool) 
 			s.runs.mu.Unlock()
 			return &run, false
 		}
+	}
+
+	if sampleFor > maxSampleDuration {
+		sampleFor = maxSampleDuration
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -296,6 +322,7 @@ func (s *Server) startAnalysis(c *config.Cluster, trigger Trigger) (*Run, bool) 
 		Status:    RunRunning,
 		StartedAt: time.Now().UTC(),
 		Phase:     phases[0],
+		SampleFor: sampleFor,
 	}
 	lr := &liveRun{run: run, cancel: cancel, clients: map[chan Run]struct{}{}}
 	s.runs.live[run.ID] = lr
@@ -355,7 +382,20 @@ func (s *Server) executeRun(ctx context.Context, c *config.Cluster, lr *liveRun)
 		_ = s.runs.save(lr.run)
 	}
 
-	rep, err := s.runAnalysis(ctx, c, setPhase)
+	setProgress := func(msg string) {
+		lr.mu.Lock()
+		lr.run.SampleProgress = msg
+		snapshot := *lr.run
+		for ch := range lr.clients {
+			select {
+			case ch <- snapshot:
+			default:
+			}
+		}
+		lr.mu.Unlock()
+	}
+
+	rep, err := s.runAnalysis(ctx, c, lr.run.SampleFor, setPhase, setProgress)
 	if err != nil {
 		if ctx.Err() != nil {
 			lr.mu.Lock()
@@ -397,7 +437,8 @@ func (s *Server) executeRun(ctx context.Context, c *config.Cluster, lr *liveRun)
 }
 
 // runAnalysis performs one collection and derives all three findings from it.
-func (s *Server) runAnalysis(ctx context.Context, c *config.Cluster, setPhase func(string)) (*report.Report, error) {
+func (s *Server) runAnalysis(ctx context.Context, c *config.Cluster, sampleFor time.Duration,
+	setPhase func(string), setProgress func(string)) (*report.Report, error) {
 	setPhase(phases[0])
 
 	var nodes []*db.Node
@@ -461,6 +502,42 @@ func (s *Server) runAnalysis(ctx context.Context, c *config.Cluster, setPhase fu
 	rep.Duplicates = advisor.Duplicates(snaps)
 	rep.HotTables = advisor.HotTables(snaps, 1000, 20)
 
+	// Recording live queries, for a database whose statistics cannot tell us
+	// what runs on it.
+	var recording *workload.Workload
+	if sampleFor > 0 {
+		setPhase(phaseSampling)
+		started := time.Now()
+		rec, err := workload.Sample(ctx, nodes, workload.SampleOptions{
+			Interval: time.Second,
+			Duration: sampleFor,
+			Governor: s.governor,
+			Progress: func(elapsed time.Duration, samples int64, shapes int) {
+				remaining := sampleFor - elapsed
+				if remaining < 0 {
+					remaining = 0
+				}
+				setProgress(fmt.Sprintf(
+					"watched for %s, %s to go; %d distinct quer%s seen so far",
+					elapsed.Round(time.Second), remaining.Round(time.Second),
+					shapes, plural2(shapes)))
+			},
+		})
+		if err != nil && ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if rec != nil && len(rec.Queries) > 0 {
+			recording = rec
+			rep.Warnings = append(rep.Warnings, rec.Describe())
+			statements = len(rec.Queries)
+			_ = started
+		} else {
+			rep.Warnings = append(rep.Warnings,
+				"nothing was running during the recording, so no queries could be observed. "+
+					"Record again while the application is under its normal load.")
+		}
+	}
+
 	if statements == 0 {
 		rep.Mode = "table-only"
 		rep.Warnings = append(rep.Warnings,
@@ -469,7 +546,11 @@ func (s *Server) runAnalysis(ctx context.Context, c *config.Cluster, setPhase fu
 	}
 
 	setPhase(phases[3])
-	res := advisor.Missing(snaps, advisor.MissingOptions{MinRows: 1000, MaxRecommendations: 10})
+	res := advisor.Missing(snaps, advisor.MissingOptions{
+		MinRows:            1000,
+		MaxRecommendations: 10,
+		Workload:           recording,
+	})
 	setPhase(phases[5])
 	rep.Warnings = append(rep.Warnings, res.Warnings...)
 	rep.Recommendations = res.Recommendations
@@ -543,7 +624,21 @@ func (s *Server) handleStartAnalysis(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	run, started := s.startAnalysis(c, TriggerManual)
+
+	// An optional recording, for databases where pg_stat_statements cannot
+	// tell us what runs. Absent or zero keeps the original behaviour exactly.
+	var body struct {
+		SampleSeconds int `json:"sample_seconds"`
+	}
+	if r.ContentLength > 0 {
+		_ = decodeJSON(r, &body)
+	}
+	sampleFor := time.Duration(body.SampleSeconds) * time.Second
+	if sampleFor < 0 {
+		sampleFor = 0
+	}
+
+	run, started := s.startAnalysisFor(c, TriggerManual, sampleFor)
 	status := http.StatusAccepted
 	if !started {
 		// An analysis is already running; hand back the same one rather than
@@ -718,4 +813,12 @@ func writeSSE(w http.ResponseWriter, event string, v any) error {
 	}
 	_, err = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, data)
 	return err
+}
+
+// plural2 is a small helper for the sampling progress line.
+func plural2(n int) string {
+	if n == 1 {
+		return "y"
+	}
+	return "ies"
 }

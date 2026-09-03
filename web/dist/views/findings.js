@@ -18,6 +18,50 @@ function emptyCard(title, body, extra) {
     extra || null);
 }
 
+// The state a database without pg_stat_statements lands in. It has to offer a
+// way forward rather than naming an extension the reader may not be able to
+// install: watching live queries needs no change to the database at all.
+function noWorkloadCard(onRecord) {
+  const card = h('div', { class: 'card' },
+    h('h3', { style: 'margin-top:0' }, text('pgix cannot see which queries run here')),
+    h('p', { class: 'muted' }, text(
+      'Without that, it can report unused and redundant indexes but not missing ones. '
+      + 'There are two ways to fix it, and the first needs no change to your database.')),
+
+    h('h3', {}, text('Watch the queries for a few minutes')),
+    h('p', { class: 'muted', style: 'margin-top:0' }, text(
+      'pgix samples what is running and builds a picture of the workload. A query that '
+      + 'runs constantly is seen in most samples; one that runs rarely is seen in few. '
+      + 'The counts are estimates, so anything found this way is marked lower confidence. '
+      + 'Record while the application is under its normal load.')));
+
+  if (onRecord) {
+    const row = h('div', { class: 'row wrap', style: 'margin-bottom:8px' });
+    for (const [label, seconds] of [['2 minutes', 120], ['5 minutes', 300], ['10 minutes', 600]]) {
+      row.append(h('button', {
+        class: 'btn btn-primary',
+        onclick: () => onRecord(seconds),
+      }, text(`Record for ${label}`)));
+    }
+    card.append(row);
+    card.append(h('div', { class: 'hint' }, text(
+      'You can stop a recording at any time and keep what it has seen so far.')));
+  }
+
+  card.append(
+    h('h3', {}, text('Or install pg_stat_statements')),
+    h('p', { class: 'muted', style: 'margin-top:0' }, text(
+      'It gives exact call counts rather than estimates. It is per database, so it has to '
+      + 'be created in each one, and the library must be loaded at server start.')),
+    h('pre', { class: 'sql' }, text(
+      "-- once per server, in postgresql.conf, then restart\n"
+      + "shared_preload_libraries = 'pg_stat_statements'\n\n"
+      + '-- then once per database\n'
+      + 'CREATE EXTENSION pg_stat_statements;')));
+
+  return card;
+}
+
 function noRunYet() {
   return emptyCard(
     'Not analysed yet',
@@ -26,7 +70,7 @@ function noRunYet() {
 
 // --------------------------------------------------------- recommendations
 
-export function renderRecommendations(run) {
+export function renderRecommendations(run, onRecord) {
   if (!run || !run.report) return noRunYet();
 
   const report = run.report;
@@ -40,13 +84,14 @@ export function renderRecommendations(run) {
   }
 
   if (!recs.length) {
-    wrap.append(emptyCard(
-      'No missing indexes found',
-      report.mode === 'table-only'
-        ? 'pgix could not see which queries run on this database, so it cannot suggest new indexes yet. '
-          + 'Install pg_stat_statements to get recommendations.'
-        : 'Every query pgix could see is already served by an index. '
-          + 'The unused and redundant tabs may still have something worth removing.'));
+    if (report.mode === 'table-only') {
+      wrap.append(noWorkloadCard(onRecord));
+    } else {
+      wrap.append(emptyCard(
+        'No missing indexes found',
+        'Every query pgix could see is already served by an index. '
+        + 'The unused and redundant tabs may still have something worth removing.'));
+    }
     if ((report.hot_tables || []).length) wrap.append(hotTables(report.hot_tables));
     return wrap;
   }
