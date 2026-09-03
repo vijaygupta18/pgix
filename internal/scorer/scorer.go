@@ -296,6 +296,10 @@ func rankOp(op parser.PredicateOp) int {
 		return 3
 	case parser.OpRange, parser.OpLikePrefix:
 		return 2
+	case parser.OpContains, parser.OpTextSearch, parser.OpLikeContains:
+		// These cannot be served by a btree, so they are ranked alongside a
+		// range predicate for the purpose of choosing a leading column.
+		return 2
 	default:
 		return 1
 	}
@@ -327,6 +331,19 @@ func columnSelectivity(op parser.PredicateOp, cs ColumnStats, rows float64) floa
 		return 0.3333333
 	case parser.OpLikePrefix:
 		return 0.01
+	case parser.OpContains:
+		// Containment on jsonb or arrays is normally looking for a specific
+		// key or element, which matches a small share of rows. The planner
+		// itself assumes 0.001 for these operators.
+		return 0.005
+	case parser.OpTextSearch:
+		// A full-text match against a real query is selective; PostgreSQL's
+		// own default for @@ is 0.005.
+		return 0.005
+	case parser.OpLikeContains:
+		// An unanchored pattern served by a trigram index. Less selective
+		// than an anchored one, but far from matching everything.
+		return 0.02
 	default:
 		return 1
 	}
@@ -342,6 +359,10 @@ func defaultSelectivity(op parser.PredicateOp) float64 {
 		return 0.3333333
 	case parser.OpLikePrefix:
 		return 0.01
+	case parser.OpContains, parser.OpTextSearch:
+		return 0.005
+	case parser.OpLikeContains:
+		return 0.02
 	case parser.OpIsNull:
 		return 0.05
 	case parser.OpIsNotNull:

@@ -128,9 +128,38 @@ func TestLikePrefixOnly(t *testing.T) {
 		t.Errorf("prefix const = %q, want ABC", got)
 	}
 
+	// An unanchored pattern cannot use a btree, but a trigram index serves it
+	// well, so it is classified separately rather than discarded.
 	infix := mustParse(t, `SELECT * FROM products WHERE sku LIKE '%ABC%'`)
-	if got := find(t, infix, "products", "sku").Op; got != OpOther {
-		t.Errorf("leading-wildcard LIKE op = %q, want other", got)
+	got := find(t, infix, "products", "sku").Op
+	if got != OpLikeContains {
+		t.Errorf("leading-wildcard LIKE op = %q, want like_contains", got)
+	}
+	if !got.NeedsInvertedIndex() {
+		t.Error("an unanchored pattern needs an inverted index, not a btree")
+	}
+}
+
+func TestContainmentAndTextSearchOperators(t *testing.T) {
+	// These cannot be served by a btree at all.
+	cases := map[string]PredicateOp{
+		`SELECT * FROM events WHERE payload @> $1`:     OpContains,
+		`SELECT * FROM events WHERE tags && $1`:        OpContains,
+		`SELECT * FROM events WHERE payload ? $1`:      OpContains,
+		`SELECT * FROM docs WHERE search_vector @@ $1`: OpTextSearch,
+	}
+	for sql, want := range cases {
+		s := mustParse(t, sql)
+		if len(s.Predicates) == 0 {
+			t.Errorf("%s: no predicate found", sql)
+			continue
+		}
+		if got := s.Predicates[0].Op; got != want {
+			t.Errorf("%s: op = %q, want %q", sql, got, want)
+		}
+		if !want.NeedsInvertedIndex() {
+			t.Errorf("%s: %q should require an inverted index", sql, want)
+		}
 	}
 }
 

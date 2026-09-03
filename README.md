@@ -1,58 +1,192 @@
 # pgix
 
-**pgix** is a read-only Postgres index advisor. Point it at any database and it
-will:
+Find the indexes your PostgreSQL queries are missing, and prove each one
+against the planner before you create it.
 
-- recommend **missing indexes** ranked by estimated benefit, derived from
-  `pg_stat_statements` (or a sampled workload) and planner statistics;
-- report **unused indexes** (summing usage across a primary and its replicas,
-  so an index that only serves replica traffic is never flagged);
-- report **duplicate and redundant indexes** (exact matches and prefix
-  redundancy);
-- optionally **validate** recommendations with [hypopg](https://github.com/HypoPG/hypopg)
-  hypothetical indexes when the extension is available.
+pgix reads your query statistics, works out which indexes would help, and
+checks its own suggestions by asking PostgreSQL what it would do if the index
+existed. It also finds indexes nobody uses and indexes that duplicate each
+other.
 
-pgix never creates, drops or alters anything. Every session is opened with
-`default_transaction_read_only = on`, and the only DDL it ever produces is
-`CREATE INDEX CONCURRENTLY` text for you to review.
+It only ever reads. pgix never creates, drops or alters anything, and a test
+in this repository fails the build if that ever stops being true.
+
+```
+$ pgix analyze --dsn postgres://user@host/app
+
+3 recommendation(s):
+
+#  TABLE          INDEX                                        EST SIZE  CONF  VALIDATED
+1  shop.events    (customer_id, event_type, occurred_at DESC)  49.8 MB   high  yes
+2  shop.orders    (customer_id, created_at DESC)               3.9 MB    high  yes
+3  shop.products  (sku)                                        160.0 KB  high  yes
+
+[1] CREATE INDEX CONCURRENTLY IF NOT EXISTS events_customer_id_event_type_occurred_at_idx
+  ON shop.events USING btree (customer_id, event_type, occurred_at DESC);
+    note: table has 7.4k sequential scans reading 4.1G rows
+    note: 4.1k calls across 1 query in the statistics window
+    note: planner confirms cost falls from 23972 to 4 for a covered query
+```
+
+## Why another index advisor
+
+**It is safe to point at production.** Every statement pgix issues goes
+through a duty-cycle limiter that holds it to about one percent of any one
+server's time. An expensive collection buys a proportionally longer pause, so
+a slow server is polled less often without anyone tuning anything. The live
+view never calls the on-disk size functions, which cost fifteen times more
+than the same information taken from the planner's own page counts.
+
+**It understands replicas.** Statistics counters are per instance. Give pgix
+your primary and its replicas and it sums them, so an index used only on one
+replica is not reported as unused, and a table scanned on three replicas is
+correctly seen as under three times the pressure.
+
+**It works without extensions.** `pg_stat_statements` is used when present.
+Where it is not, `pgix sample` watches `pg_stat_activity` instead. `hypopg`
+confirms recommendations when available; without it you get the same
+recommendations as cost-model estimates, clearly labelled.
+
+**It explains itself.** Every recommendation lists the queries it would help,
+how selective it expects to be, what the planner said, and what the index
+would cost to maintain.
 
 ## Install
 
-```sh
+```
 go install github.com/pgix/pgix@latest
 ```
 
-## Quick start
+Or download a binary from the releases page. It is a single static file with
+no runtime to install.
 
-```sh
-export PGIX_DSNS="postgres://user:pass@primary:5432/app"
-pgix check              # doctor: version, privileges, extensions, stats age
-pgix analyze            # ranked missing-index recommendations
-pgix unused             # indexes with zero scans across all nodes
-pgix duplicates         # redundant indexes
-pgix analyze --format sql > indexes.sql
+## Use
+
+```
+pgix check      --dsn postgres://user@host/db   # can pgix work here?
+pgix analyze    --dsn postgres://user@host/db   # what indexes are missing?
+pgix unused     --dsn postgres://user@host/db   # what can I drop?
+pgix duplicates --dsn postgres://user@host/db   # what is redundant?
+pgix serve                                      # the web interface
 ```
 
-Add replicas with repeated `--dsn` flags; the primary is detected with
-`pg_is_in_recovery()` and counters are summed across nodes.
+Pass `--dsn` once per node to analyse a primary and its replicas together:
 
-## Requirements
+```
+pgix analyze \
+  --dsn postgres://user@primary/app \
+  --dsn postgres://user@replica-1/app \
+  --dsn postgres://user@replica-2/app
+```
 
-- PostgreSQL 12 or newer.
-- A role that can read `pg_stat_*` views (`pg_read_all_stats` or superuser is
-  recommended so statement text is visible for all users).
-- Optional: `pg_stat_statements` for query-level advice, `hypopg` for
-  validation.
+Output is a table by default. `--format json`, `--format markdown` and
+`--format sql` are also available; the SQL form emits the `CREATE INDEX`
+statements with any drops commented out, so running the file by accident
+cannot remove anything.
+
+### The web interface
+
+```
+pgix serve --open
+```
+
+Add as many databases as you like, watch sequential-scan pressure as it
+happens, and run an analysis when something looks wrong. Analysis can also
+run on a schedule.
+
+It listens on loopback only, because the configuration holds database
+credentials and there are no user accounts. Exposing it on a network address
+requires `--allow-remote`, which turns on token authentication.
+
+## What the database needs
+
+| | Needed for |
+|---|---|
+| A role that can read statistics | Everything. `pg_read_all_stats` is enough; superuser is not required |
+| `pg_stat_statements` | Seeing which queries run, and therefore recommending indexes |
+| `hypopg` | Confirming recommendations against the planner |
+
+Without `pg_stat_statements`, unused and duplicate index detection still work,
+and `pgix sample` can build a workload picture by watching active queries.
+
+To install them:
+
+```sql
+-- in postgresql.conf, then restart
+shared_preload_libraries = 'pg_stat_statements'
+
+CREATE EXTENSION pg_stat_statements;
+CREATE EXTENSION hypopg;
+```
+
+## How it decides
+
+1. Read table, index and column statistics, plus the workload.
+2. Parse each statement with the real PostgreSQL grammar, extracting the
+   columns used in `WHERE`, joins and `ORDER BY`.
+3. Propose indexes: equality columns first, ordered most selective first, then
+   at most one range column, then the sort columns.
+4. Merge the proposals, discarding any that an existing index already covers
+   or that another proposal subsumes.
+5. Score each against the planner's own cost constants, weighing the saving
+   against what the index costs to maintain on every write.
+6. Where `hypopg` is available, create each one hypothetically and re-plan the
+   affected queries. Anything the planner declines to use is demoted and
+   labelled, however good its estimate looked.
+
+Step six matters more than it sounds. A cost model can be confident and wrong,
+and an index nobody uses still costs disk and write throughput forever.
+
+## Keeping credentials out of the configuration
+
+The web interface stores connection strings in
+`~/.config/pgix/config.json`, written owner-only. To keep the password out of
+that file, reference an environment variable:
+
+```
+postgres://app:${PGPASSWORD}@db.internal:5432/orders
+```
+
+Where the file must carry its own passwords, such as on a volume that gets
+snapshotted, set `PGIX_CONFIG_KEY` and pgix will encrypt it at rest with
+AES-256-GCM. That is the second line of defence; the first is not writing the
+secret down at all.
+
+## Trying it out
+
+Against the [pagila](https://github.com/devrimgunduz/pagila) sample database:
+
+```
+createdb pagila && psql pagila -f pagila-schema.sql -f pagila-data.sql
+psql pagila -c 'DROP INDEX idx_fk_customer_id'
+psql pagila -c 'SELECT count(*) FROM rental WHERE customer_id = 42' # a few times
+pgix analyze --dsn postgres://localhost/pagila --min-rows 1000
+```
+
+The repository also ships a fixture: a ten table shop schema, a data
+generator and a workload runner.
+
+```
+docker compose -f docker/compose.yml up -d --wait
+export DSN=postgres://pgix:pgix@localhost:5499/pgix
+psql "$DSN" -f testdata/ecommerce/schema.sql
+cd testdata/ecommerce
+go run ./gen -dsn "$DSN" -scale 1
+go run ./workload -dsn "$DSN" -duration 30s
+pgix analyze --dsn "$DSN"
+```
+
+The schema deliberately omits three indexes. pgix should recommend exactly
+those three and nothing else.
 
 ## Development
 
-```sh
-make build            # bin/pgix
-make test             # unit tests
-make test-integration # requires Docker (testcontainers) or PGIX_TEST_DSN
-make lint             # golangci-lint
+```
+make build        # build the binary
+make test         # unit tests
+make integration  # against a throwaway PostgreSQL in Docker
 ```
 
-## License
+## Licence
 
-MIT — see [LICENSE](LICENSE).
+MIT.

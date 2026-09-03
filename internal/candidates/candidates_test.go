@@ -191,8 +191,12 @@ func TestNonIndexablePredicatesProduceNothing(t *testing.T) {
 	if got := gen(t, `SELECT * FROM orders WHERE status <> 'x'`, Options{}); len(got) != 0 {
 		t.Errorf("inequality produced candidates: %v", keys(got))
 	}
-	if got := gen(t, `SELECT * FROM orders WHERE name LIKE '%x%'`, Options{}); len(got) != 0 {
-		t.Errorf("unanchored LIKE produced candidates: %v", keys(got))
+
+	// An unanchored pattern is no longer dismissed: a btree cannot serve it,
+	// but a trigram index can, so it produces a GIN candidate instead.
+	got := gen(t, `SELECT * FROM orders WHERE name LIKE '%x%'`, Options{})
+	if len(got) != 1 || got[0].Method != MethodGIN {
+		t.Errorf("unanchored LIKE should propose a GIN index, got %v", keys(got))
 	}
 }
 

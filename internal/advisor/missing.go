@@ -89,6 +89,23 @@ func Missing(snaps []*collector.Snapshot, opts MissingOptions) MissingResult {
 	genOpts := candidates.Options{
 		MaxColumns: opts.MaxColumns,
 		Partial:    opts.Partial,
+		// Column types decide the index type. Without this every candidate
+		// would be a btree, which the planner cannot use for containment,
+		// overlap or full-text predicates.
+		ColumnType: func(table, column string) (candidates.ColumnType, bool) {
+			c, ok := merged.columns[table+"."+column]
+			if !ok {
+				return candidates.ColumnType{}, false
+			}
+			return candidates.ColumnType{
+				Name:        c.Type,
+				Correlation: c.Correlation,
+				Known:       c.HasStats,
+			}, true
+		},
+		Rows: func(table string) int64 {
+			return merged.tables[table].rows
+		},
 		Selectivity: func(table, column string) (float64, bool) {
 			cs, ok := merged.columns[table+"."+column]
 			if !ok || !cs.HasStats {
@@ -229,6 +246,15 @@ func toRecommendation(rank int, c *candidates.Candidate, s scorer.Score) report.
 	}
 	sort.Strings(ruleList)
 
+	notes := s.Reasons
+	if c.Reason != "" {
+		notes = append([]string{c.Reason}, notes...)
+	}
+	if ext := c.RequiresExtension(); ext != "" {
+		notes = append(notes, "this index needs the "+ext+
+			" extension: CREATE EXTENSION "+ext+";")
+	}
+
 	rec := report.Recommendation{
 		Rank:           rank,
 		Schema:         c.Schema,
@@ -246,7 +272,8 @@ func toRecommendation(rank int, c *candidates.Candidate, s scorer.Score) report.
 		Rules:          ruleList,
 		Queries:        queries,
 		Alternatives:   c.Alternatives,
-		Notes:          s.Reasons,
+		Method:         string(c.MethodName()),
+		Notes:          notes,
 	}
 	if c.Note != "" {
 		rec.Notes = append([]string{c.Note}, rec.Notes...)

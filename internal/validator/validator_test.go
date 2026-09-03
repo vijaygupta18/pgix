@@ -417,3 +417,61 @@ func (s *slowQuerier) QueryRow(ctx context.Context, sql string, args ...any) Row
 func (s *slowQuerier) Exec(ctx context.Context, sql string, args ...any) error {
 	return s.fakeQuerier.Exec(ctx, sql, args...)
 }
+
+// TestUnsupportedAccessMethodIsNotReportedAsRejected covers a mislabelling
+// that would have made every GIN recommendation look worthless.
+//
+// hypopg can only create btree, brin and hash indexes; it refuses gin, gist
+// and spgist outright. Treating that refusal as a planning result would tell
+// the user the planner declined their index, when the planner was never shown
+// it. "Unproven" and "rejected" are very different things to act on.
+func TestUnsupportedAccessMethodIsNotReportedAsRejected(t *testing.T) {
+	q := &fakeQuerier{rows: map[string]string{}}
+	v := New(q, true, Budget{})
+
+	gin := &candidates.Candidate{
+		Schema: "shop", Table: "events",
+		Method:  candidates.MethodGIN,
+		Columns: []candidates.Column{{Name: "payload", Opclass: candidates.OpclassJSONBPathOps}},
+		Queries: []candidates.QueryRef{{Fingerprint: "f", SQL: "SELECT 1", Calls: 10}},
+	}
+
+	results, err := v.ValidateAll(t.Context(), []*candidates.Candidate{gin})
+	if err != nil {
+		t.Fatalf("ValidateAll: %v", err)
+	}
+	r := results[0]
+
+	if r.Validated {
+		t.Error("a GIN candidate cannot be validated, but was marked as such")
+	}
+	if r.Used {
+		t.Error("an untested candidate must not be reported as used")
+	}
+	if !strings.Contains(r.Note, "could not be confirmed") {
+		t.Errorf("note = %q, expected it to say the check could not be made", r.Note)
+	}
+	if q.hypoCreated != 0 {
+		t.Error("no hypothetical index should have been attempted for an unsupported type")
+	}
+}
+
+func TestSupportedMethodsAreValidatedNormally(t *testing.T) {
+	for _, method := range []candidates.AccessMethod{"", candidates.MethodBTree, candidates.MethodBRIN} {
+		q := &fakeQuerier{
+			rows:      map[string]string{"": planJSON(5000, "Seq Scan", "")},
+			planAfter: planJSON(10, "Index Scan", "<1>btree_x"),
+		}
+		v := New(q, true, Budget{})
+		c := candidate()
+		c.Method = method
+
+		results, err := v.ValidateAll(t.Context(), []*candidates.Candidate{c})
+		if err != nil {
+			t.Fatalf("%s: %v", method, err)
+		}
+		if !results[0].Validated {
+			t.Errorf("%q should be validated by hypopg", method)
+		}
+	}
+}

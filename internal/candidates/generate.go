@@ -24,6 +24,14 @@ type Options struct {
 	// equality columns can be ordered most-selective-first. Lower is more
 	// selective. Missing entries fall back to a stable name ordering.
 	Selectivity func(table, column string) (float64, bool)
+	// ColumnType, when set, reports a column's type and physical
+	// correlation, which is what decides the index type. Without it every
+	// candidate is a btree, which is wrong for jsonb, arrays and full-text
+	// columns.
+	ColumnType func(table, column string) (ColumnType, bool)
+	// Rows, when set, reports a table's estimated row count, used to decide
+	// whether a BRIN index is worth offering as an alternative.
+	Rows func(table string) int64
 }
 
 func (o Options) maxColumns() int {
@@ -55,6 +63,29 @@ func Generate(shape *parser.Shape, ref QueryRef, opts Options) []*Candidate {
 		schema, name := splitTable(table)
 
 		eq, rng, other := classify(preds)
+
+		// Predicates a btree cannot answer at all become their own
+		// single-column candidates with the right access method, rather than
+		// being folded into a composite that would never be used.
+		for _, p := range preds {
+			if !p.Op.NeedsInvertedIndex() {
+				continue
+			}
+			ct, _ := lookupType(opts, table, columnKey(p))
+			method, opclass, why := chooseMethod(p.Op, ct)
+			col := columnOf(p)
+			col.Opclass = opclass
+			r := ref
+			r.Rule = "inverted"
+			out = append(out, &Candidate{
+				Schema:  schema,
+				Table:   name,
+				Columns: []Column{col},
+				Method:  method,
+				Reason:  why,
+				Queries: []QueryRef{r},
+			})
+		}
 		orderCols := orderColumnsFor(shape, table, eq, rng)
 		sortEqualityColumns(eq, table, opts)
 
@@ -137,8 +168,38 @@ func Generate(shape *parser.Shape, ref QueryRef, opts Options) []*Candidate {
 		_ = other
 	}
 
+	// Offer a BRIN alternative where one would genuinely be better: a very
+	// large table whose values follow physical order.
+	if opts.Rows != nil && opts.ColumnType != nil {
+		var extra []*Candidate
+		for _, c := range out {
+			types := map[string]ColumnType{}
+			for _, col := range c.Columns {
+				if ct, ok := lookupType(opts, c.QualifiedTable(), col.Name); ok {
+					types[col.Name] = ct
+				}
+			}
+			if ok, why := brinAlternative(c, opts.Rows(c.QualifiedTable()), types); ok {
+				clone := *c
+				clone.Method = MethodBRIN
+				clone.Reason = why
+				clone.Queries = append([]QueryRef{}, c.Queries...)
+				extra = append(extra, &clone)
+			}
+		}
+		out = append(out, extra...)
+	}
+
 	sortCandidates(out)
 	return out
+}
+
+// lookupType resolves a column's type through the options, if provided.
+func lookupType(opts Options, table, column string) (ColumnType, bool) {
+	if opts.ColumnType == nil {
+		return ColumnType{}, false
+	}
+	return opts.ColumnType(table, column)
 }
 
 // classify splits predicates into equality, range and everything else,
@@ -169,6 +230,9 @@ func classify(preds []parser.Predicate) (eq, rng, other []parser.Predicate) {
 	for _, key := range order {
 		p := strongest[key]
 		switch {
+		case p.Op.NeedsInvertedIndex():
+			// Handled separately: these need their own index type.
+			other = append(other, p)
 		case p.Op.IsEquality():
 			eq = append(eq, p)
 		case p.Op == parser.OpRange || p.Op == parser.OpLikePrefix:

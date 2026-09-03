@@ -5,7 +5,7 @@
 // Run before they see anything wastes the visit, and the live view is useful
 // on its own.
 
-import { h, text, clear, fill, setText, fmt, sparkline, copy } from '/dom.js';
+import { h, text, clear, fill, setText, fmt, sparkline } from '/dom.js';
 import { api } from '/api.js';
 import { getCluster, navigate, toast, refreshClusters } from '/app.js';
 import { renderRecommendations, renderUnused, renderDuplicates } from '/views/findings.js';
@@ -400,5 +400,3 @@ function summarizeRun(run) {
   if (dups) parts.push(`${dups} redundant`);
   return `Analysis finished: ${parts.join(', ')}`;
 }
-
-export { copy };

@@ -204,6 +204,16 @@ func (v *Validator) ValidateAll(ctx context.Context, cands []*candidates.Candida
 func (v *Validator) validateOne(ctx context.Context, c *candidates.Candidate) (Result, error) {
 	res := Result{Candidate: c}
 
+	// hypopg can only create btree, brin and hash indexes. Attempting a GIN
+	// index fails outright, and reporting that failure as "the planner
+	// declined to use it" would be a lie: the planner never saw it. Say so
+	// instead and leave the heuristic estimate standing.
+	if !c.MethodName().CanValidate() {
+		res.Note = "hypopg cannot create a hypothetical " + string(c.MethodName()) +
+			" index, so this recommendation could not be confirmed against the planner"
+		return res, nil
+	}
+
 	queries := c.Queries
 	if len(queries) > v.budget.MaxQueriesPer {
 		// The most frequent statements matter most.

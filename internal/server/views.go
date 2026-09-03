@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/pgix/pgix/internal/config"
-	"github.com/pgix/pgix/internal/report"
 )
 
 // ClusterView is what the sidebar and the overview render.
@@ -296,12 +295,4 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	resp["runs"] = s.runs.list(c.ID)
 	writeJSON(w, http.StatusOK, resp)
-}
-
-// reportCounts is a small helper for tests and the interface.
-func reportCounts(rep *report.Report) (recs, unused, dups int) {
-	if rep == nil {
-		return 0, 0, 0
-	}
-	return len(rep.Recommendations), len(rep.Unused), len(rep.Duplicates)
 }

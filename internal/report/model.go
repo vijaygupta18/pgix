@@ -105,6 +105,7 @@ type Recommendation struct {
 	Predicate       string         `json:"predicate,omitempty"`
 	Include         []string       `json:"include,omitempty"`
 	IndexName       string         `json:"index_name"`
+	Method          string         `json:"method,omitempty"`
 	CreateSQL       string         `json:"create_sql"`
 	Score           float64        `json:"score"`
 	Benefit         float64        `json:"benefit"`

@@ -35,6 +35,16 @@ const (
 	// OpLikePrefix is `col LIKE 'literal%'`, which a btree index can serve
 	// only under the C collation or with a text_pattern_ops operator class.
 	OpLikePrefix PredicateOp = "like_prefix"
+	// OpContains is a containment or overlap test: the jsonb operators @>, ?,
+	// ?& and ?|, and the array operators @> and &&. A btree cannot serve
+	// these at all; they need an inverted index.
+	OpContains PredicateOp = "contains"
+	// OpTextSearch is the full-text match operator @@, which also needs an
+	// inverted index.
+	OpTextSearch PredicateOp = "textsearch"
+	// OpLikeContains is an unanchored pattern such as LIKE '%term%'. A btree
+	// is useless for it, but a trigram index can serve it.
+	OpLikeContains PredicateOp = "like_contains"
 	// OpOther is a constraint we recognise but cannot exploit.
 	OpOther PredicateOp = "other"
 )
@@ -42,7 +52,19 @@ const (
 // Usable reports whether a predicate of this kind can drive an index scan.
 func (op PredicateOp) Usable() bool {
 	switch op {
-	case OpEq, OpIn, OpRange, OpIsNull, OpIsNotNull, OpLikePrefix:
+	case OpEq, OpIn, OpRange, OpIsNull, OpIsNotNull, OpLikePrefix,
+		OpContains, OpTextSearch, OpLikeContains:
+		return true
+	default:
+		return false
+	}
+}
+
+// NeedsInvertedIndex reports whether the predicate can only be served by an
+// inverted index such as GIN, rather than by a btree.
+func (op PredicateOp) NeedsInvertedIndex() bool {
+	switch op {
+	case OpContains, OpTextSearch, OpLikeContains:
 		return true
 	default:
 		return false

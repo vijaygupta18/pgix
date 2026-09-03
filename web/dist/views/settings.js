@@ -152,11 +152,6 @@ function scheduleCard(id, current) {
 async function previewSchedule(id, schedule) {
   // The server computes firing times, including the timezone and the jitter,
   // so the preview cannot disagree with what will actually happen.
-  const cluster = getCluster(id);
-  const probe = {
-    ...(cluster || {}),
-    schedule,
-  };
   try {
     return await api.put(`/api/clusters/${encodeURIComponent(id)}/schedule/preview`, schedule);
   } catch {

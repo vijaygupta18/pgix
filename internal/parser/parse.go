@@ -378,6 +378,12 @@ func (w *walker) walkAExpr(e *pg_query.A_Expr, fromJoin bool) {
 		case "<>", "!=":
 			// Inequality is not selective enough to index for.
 			p.Op = OpOther
+		case "@>", "<@", "&&", "?", "?&", "?|":
+			// Containment and overlap, on jsonb or arrays. No btree can
+			// answer these, so they call for an inverted index.
+			p.Op = OpContains
+		case "@@":
+			p.Op = OpTextSearch
 		default:
 			p.Op = OpOther
 		}
@@ -388,11 +394,19 @@ func (w *walker) walkAExpr(e *pg_query.A_Expr, fromJoin bool) {
 	case pg_query.A_Expr_Kind_AEXPR_LIKE:
 		// Only a prefix pattern can use a btree index, and only under the C
 		// collation or a text_pattern_ops operator class.
-		if lit != "" && !isParam && isPrefixPattern(lit) {
+		switch {
+		case lit != "" && !isParam && isPrefixPattern(lit):
 			p.Op = OpLikePrefix
 			p.Const = strings.TrimSuffix(lit, "%")
-		} else {
-			p.Op = OpOther
+		case lit != "" && !isParam:
+			// An unanchored pattern. A btree cannot help, but a trigram
+			// index can, so it is worth recording rather than discarding.
+			p.Op = OpLikeContains
+		default:
+			// A parameterised LIKE could be either shape; assume the harder
+			// one, since suggesting a btree that will not be used is worse
+			// than suggesting nothing.
+			p.Op = OpLikeContains
 		}
 	default:
 		p.Op = OpOther

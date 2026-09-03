@@ -15,6 +15,9 @@ import (
 
 // Column is one key column of a proposed index.
 type Column struct {
+	// Opclass is a non-default operator class, when the type and access
+	// method need one.
+	Opclass Opclass `json:"opclass,omitempty"`
 	// Name is the column name, or an expression such as lower(email).
 	Name string `json:"name"`
 	// Desc requests descending order, used when a query's ORDER BY is
@@ -30,6 +33,9 @@ func (c Column) String() string {
 	name := c.Name
 	if !c.Expr {
 		name = quoteIdent(name)
+	}
+	if c.Opclass != "" {
+		name += " " + string(c.Opclass)
 	}
 	if c.Desc {
 		return name + " DESC"
@@ -60,6 +66,12 @@ type Candidate struct {
 	Table  string `json:"table"`
 	// Columns are the key columns in order. Order is significant.
 	Columns []Column `json:"columns"`
+	// Method is the index type. A btree unless the predicates cannot be
+	// served by one.
+	Method AccessMethod `json:"method,omitempty"`
+	// Reason explains a non-default access method, so a GIN recommendation
+	// does not look arbitrary.
+	Reason string `json:"reason,omitempty"`
 	// Predicate is the WHERE clause of a partial index, empty for a full one.
 	Predicate string `json:"predicate,omitempty"`
 	// Include lists non-key columns for a covering index.
@@ -87,6 +99,10 @@ func (c *Candidate) QualifiedTable() string {
 func (c *Candidate) Key() string {
 	var b strings.Builder
 	b.WriteString(c.QualifiedTable())
+	if m := c.method(); m != MethodBTree {
+		b.WriteString(" ")
+		b.WriteString(string(m))
+	}
 	b.WriteString("(")
 	for i, col := range c.Columns {
 		if i > 0 {
@@ -147,8 +163,8 @@ func (c *Candidate) IndexName() string {
 // IF NOT EXISTS so re-running a generated script is safe.
 func (c *Candidate) DDL() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "CREATE INDEX CONCURRENTLY IF NOT EXISTS %s\n  ON %s USING btree (",
-		c.IndexName(), c.qualifiedQuoted())
+	fmt.Fprintf(&b, "CREATE INDEX CONCURRENTLY IF NOT EXISTS %s\n  ON %s USING %s (",
+		c.IndexName(), c.qualifiedQuoted(), c.method())
 	for i, col := range c.Columns {
 		if i > 0 {
 			b.WriteString(", ")
@@ -177,7 +193,7 @@ func (c *Candidate) DDL() string {
 // CREATE INDEX with no CONCURRENTLY, no IF NOT EXISTS and no index name.
 func (c *Candidate) HypoDDL() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "CREATE INDEX ON %s (", c.qualifiedQuoted())
+	fmt.Fprintf(&b, "CREATE INDEX ON %s USING %s (", c.qualifiedQuoted(), c.method())
 	for i, col := range c.Columns {
 		if i > 0 {
 			b.WriteString(", ")
@@ -189,6 +205,28 @@ func (c *Candidate) HypoDDL() string {
 		fmt.Fprintf(&b, " WHERE %s", c.Predicate)
 	}
 	return b.String()
+}
+
+// MethodName returns the access method, defaulting to btree.
+func (c *Candidate) MethodName() AccessMethod { return c.method() }
+
+// method returns the access method, defaulting to btree.
+func (c *Candidate) method() AccessMethod {
+	if c.Method == "" {
+		return MethodBTree
+	}
+	return c.Method
+}
+
+// RequiresExtension names an extension the index needs, so the report can say
+// so rather than leaving the user with a statement that fails.
+func (c *Candidate) RequiresExtension() string {
+	for _, col := range c.Columns {
+		if col.Opclass == OpclassTrigram {
+			return "pg_trgm"
+		}
+	}
+	return ""
 }
 
 func (c *Candidate) qualifiedQuoted() string {

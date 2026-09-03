@@ -53,6 +53,13 @@ func Validate(ctx context.Context, q validator.Querier, generic bool,
 		res := results[i]
 
 		r.Validated = res.Validated
+		if !res.Validated && res.Note != "" {
+			// Not tested is not the same as tested and rejected; leave the
+			// heuristic score and ranking alone.
+			r.Notes = append(r.Notes, res.Note)
+			out = append(out, r)
+			continue
+		}
 		if res.Validated {
 			used := res.Used
 			r.PlanUsesIndex = &used
@@ -136,9 +143,12 @@ func candidateFromRecommendation(r report.Recommendation) *candidates.Candidate 
 	}
 
 	return &candidates.Candidate{
-		Schema:    r.Schema,
-		Table:     r.Table,
-		Columns:   cols,
+		Schema:  r.Schema,
+		Table:   r.Table,
+		Columns: cols,
+		// The index type has to survive the round trip through the report,
+		// or a GIN candidate would be validated as though it were a btree.
+		Method:    candidates.AccessMethod(r.Method),
 		Predicate: r.Predicate,
 		Include:   r.Include,
 		Queries:   queries,
