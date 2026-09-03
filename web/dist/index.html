@@ -36,9 +36,14 @@
   </aside>
 
   <main class="main" id="main" tabindex="-1">
+    <button class="btn menu-button" id="menu-button" aria-expanded="false" aria-controls="sidebar">
+      <span aria-hidden="true">☰</span> Databases
+    </button>
     <div id="view"></div>
   </main>
 </div>
+
+<div class="sidebar-scrim" id="sidebar-scrim" hidden></div>
 
 <div class="modal-backdrop" id="modal-backdrop" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" id="modal">

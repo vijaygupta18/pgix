@@ -22,7 +22,17 @@ type UnusedOptions struct {
 // Unused finds indexes with zero scans summed across all snapshots.
 // The first snapshot is the primary and provides definitions and sizes.
 // Primary-key, unique, constraint-backing and invalid indexes are excluded.
+// withDefaults fills in a sensible threshold. Without it a caller that omits
+// the option produces the nonsense warning "shorter than 0s".
+func (o UnusedOptions) withDefaults() UnusedOptions {
+	if o.MinStatsAge <= 0 {
+		o.MinStatsAge = time.Hour
+	}
+	return o
+}
+
 func Unused(snaps []*collector.Snapshot, o UnusedOptions) ([]report.UnusedIndex, []string) {
+	o = o.withDefaults()
 	if len(snaps) == 0 {
 		return nil, nil
 	}
@@ -93,7 +103,7 @@ func Unused(snaps []*collector.Snapshot, o UnusedOptions) ([]report.UnusedIndex,
 		return out[i].Index < out[j].Index
 	})
 	if conf == report.ConfidenceLow {
-		warnings = append(warnings, fmt.Sprintf("statistics window is shorter than %s on at least one node; an index that is only used occasionally may be reported as unused", o.MinStatsAge))
+		warnings = append(warnings, fmt.Sprintf("statistics on at least one node have only been collecting for less than %s, so an index used only occasionally may be listed here; wait until the window covers your weekly and monthly jobs before dropping anything", humanAge(o.MinStatsAge)))
 	}
 	return out, warnings
 }
@@ -113,4 +123,27 @@ func confidenceFor(snaps []*collector.Snapshot, minAge time.Duration) report.Con
 		}
 	}
 	return c
+}
+
+// humanAge renders a duration the way a person would say it, since Go's
+// default rendering produces things like "1h0m0s".
+func humanAge(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%d seconds", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%d minutes", int(d.Minutes()))
+	case d < 24*time.Hour:
+		hours := int(d.Hours())
+		if hours == 1 {
+			return "an hour"
+		}
+		return fmt.Sprintf("%d hours", hours)
+	default:
+		days := int(d.Hours() / 24)
+		if days == 1 {
+			return "a day"
+		}
+		return fmt.Sprintf("%d days", days)
+	}
 }

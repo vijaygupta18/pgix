@@ -160,6 +160,7 @@ async function mountTab(panel, state, tab) {
 function mountLive(panel, state) {
   const tiles = h('div', { class: 'tiles' });
   const tableWrap = h('div', { class: 'table-wrap' });
+  const idleNote = h('div', { class: 'hint', style: 'margin-bottom:8px' });
   const warning = h('div', {});
   const costLine = h('div', { class: 'hint', style: 'margin-top:12px' });
 
@@ -170,6 +171,7 @@ function mountLive(panel, state) {
       h('h2', { style: 'margin:0' }, text('Tables under sequential-scan pressure')),
       h('div', { class: 'spacer' }),
       h('span', { class: 'hint', id: 'live-updated' }, text('connecting…'))),
+    idleNote,
     tableWrap,
     costLine);
 
@@ -253,8 +255,16 @@ function mountLive(panel, state) {
 
     if (!rows.size) {
       fill(body, h('tr', {}, h('td', { colspan: '7', class: 'faint' },
-        text('No tables are being scanned sequentially right now.'))));
+        text('No tables to show yet.'))));
+      return;
     }
+
+    // When nothing is moving, say so rather than presenting a wall of zeros
+    // that the reader has to scan to reach the same conclusion.
+    const anyActivity = (snap.tables || []).some(
+      (t) => t.seq_tuples_per_sec > 0 || t.seq_scans_per_sec > 0 || t.idx_scans_per_sec > 0
+        || t.writes_per_sec > 0);
+    setText(idleNote, anyActivity ? '' : 'No queries are running against this database right now.');
   }
 
   const stop = api.stream(`/api/clusters/${encodeURIComponent(state.id)}/live`, {
@@ -305,12 +315,20 @@ function buildRow(name) {
 }
 
 function patchRow(row, t) {
-  setText(row.cells.seqTuples, fmt.count(t.seq_tuples_per_sec));
-  setText(row.cells.seqScans, fmt.count(t.seq_scans_per_sec));
-  setText(row.cells.idxScans, fmt.count(t.idx_scans_per_sec));
-  setText(row.cells.writes, fmt.count(t.writes_per_sec));
+  // A zero is rendered faintly so the eye lands on the values that are not
+  // zero, which is the entire point of the view.
+  rate(row.cells.seqTuples, t.seq_tuples_per_sec);
+  rate(row.cells.seqScans, t.seq_scans_per_sec);
+  rate(row.cells.idxScans, t.idx_scans_per_sec);
+  rate(row.cells.writes, t.writes_per_sec);
   setText(row.cells.size, fmt.bytes(t.bytes));
   fill(row.cells.spark, sparkline(t.sparkline));
+}
+
+function rate(cell, value) {
+  setText(cell, value ? fmt.count(value) : '0');
+  const cls = value ? 'num' : 'num faint';
+  if (cell.className !== cls) cell.className = cls;
 }
 
 // -------------------------------------------------------------- run an analysis

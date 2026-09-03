@@ -4,7 +4,7 @@
 // next run is always shown in plain words. Not knowing what you configured is
 // the single most common way a schedule goes wrong.
 
-import { h, text, clear, fill, fmt } from '/dom.js';
+import { h, text, clear, fill, add, fmt } from '/dom.js';
 import { api } from '/api.js';
 import { toast, refreshClusters, navigate, getCluster } from '/app.js';
 import { openClusterForm } from '/views/form.js';
@@ -131,7 +131,7 @@ function scheduleCard(id, current) {
     },
   }, text('Save schedule'));
 
-  card.append(
+  add(card,
     h('h3', { style: 'margin-top:0' }, text('Automatic analysis')),
     h('p', { class: 'muted', style: 'margin-top:0' }, text(
       'Off by default. Recommendations get more reliable as statistics build up, '

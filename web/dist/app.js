@@ -46,6 +46,11 @@ function parseHash() {
 }
 
 export function navigate(path) {
+  // Choosing a database closes the slide-over panel, so a tap does one thing
+  // rather than leaving the panel covering the page it just opened.
+  const sidebarEl = document.getElementById('sidebar');
+  if (sidebarEl && sidebarEl.classList.contains('open')) closeSidebar();
+
   if (location.hash === '#' + path) {
     render();
     return;
@@ -207,7 +212,10 @@ document.getElementById('modal-close').addEventListener('click', closeModal);
 backdrop.addEventListener('mousedown', (e) => { if (e.target === backdrop) closeModal(); });
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !backdrop.hidden) { closeModal(); return; }
+  if (e.key === 'Escape') {
+    if (!backdrop.hidden) { closeModal(); return; }
+    if (sidebar.classList.contains('open')) { closeSidebar(); return; }
+  }
 
   // Keyboard shortcuts, ignored while typing.
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
@@ -235,6 +243,34 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------------------------------------------------------------- boot
+
+// ---------------------------------------------------------------- narrow screens
+
+// On a narrow screen the sidebar slides over the page. Without this it would
+// be hidden with no way to reach another database.
+const sidebar = document.getElementById('sidebar');
+const scrim = document.getElementById('sidebar-scrim');
+const menuButton = document.getElementById('menu-button');
+
+export function closeSidebar() {
+  sidebar.classList.remove('open');
+  scrim.hidden = true;
+  menuButton.setAttribute('aria-expanded', 'false');
+}
+
+function toggleSidebar() {
+  const open = !sidebar.classList.contains('open');
+  sidebar.classList.toggle('open', open);
+  scrim.hidden = !open;
+  menuButton.setAttribute('aria-expanded', String(open));
+  if (open) {
+    const first = els.list.querySelector('.cluster-item');
+    if (first) first.focus();
+  }
+}
+
+menuButton.addEventListener('click', toggleSidebar);
+scrim.addEventListener('click', closeSidebar);
 
 document.getElementById('add-database').addEventListener('click', () => openClusterForm());
 

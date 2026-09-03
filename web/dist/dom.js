@@ -34,6 +34,22 @@ export function clear(el) {
   while (el.firstChild) el.removeChild(el.firstChild);
 }
 
+/**
+ * Append children, skipping the empty ones.
+ *
+ * Element.append() converts null to the string "null" and renders it, which
+ * is how a conditional child such as `cond ? node : null` ends up printing
+ * the word "null" on the page. Everything in the interface appends through
+ * here or through h(), which filter the same way.
+ */
+export function add(el, ...children) {
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue;
+    el.append(child);
+  }
+  return el;
+}
+
 /** Replace an element's children in one operation. */
 export function fill(el, ...children) {
   clear(el);

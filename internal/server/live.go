@@ -330,6 +330,13 @@ func readLive(ctx context.Context, node *db.Node, state *liveState) (*LiveSnapsh
 		key := t.Schema + "." + t.Table
 		current[key] = cur
 
+		// An empty table can never be under scan pressure, and a schema with
+		// hundreds of them would otherwise fill the live view with zeros and
+		// bury the tables that matter.
+		if t.Rows == 0 && t.Bytes == 0 {
+			continue
+		}
+
 		t.SeqScans = cur.seqScan
 		t.IdxScans = cur.idxScan
 
