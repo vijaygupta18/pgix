@@ -2,7 +2,7 @@
 // database loaded by testdata/ecommerce/gen, so that pg_stat_statements and
 // pg_stat_user_tables accumulate realistic counters for the pgix e2e tests.
 //
-//	go run ./testdata/ecommerce/workload -dsn postgres://pgix:pgix@localhost:5499/pgix -duration 30s -concurrency 8
+//	cd testdata/ecommerce && go run ./workload -dsn postgres://pgix:pgix@localhost:5499/pgix -duration 30s -concurrency 8
 //
 // Parameter values are sampled from the database at start-up (Zipf-ish
 // customers, existing SKUs/order ids/tracking numbers) so the plans and

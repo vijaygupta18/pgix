@@ -7,7 +7,7 @@
 --   orders(status) partial WHERE status = 'pending'  -- skewed 5-value column
 --
 -- Load with:  psql "$DSN" -f testdata/ecommerce/schema.sql
--- Then:       go run ./testdata/ecommerce/gen -dsn "$DSN" -scale 1
+-- Then:       cd testdata/ecommerce && go run ./gen -dsn "$DSN" -scale 1
 
 DROP SCHEMA IF EXISTS shop CASCADE;
 CREATE SCHEMA shop;

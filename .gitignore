@@ -1,6 +1,7 @@
+*.out
+*.test
+.DS_Store
 /bin/
 /dist/
-*.test
-*.out
 coverage.*
-.DS_Store
+pgix-tmp

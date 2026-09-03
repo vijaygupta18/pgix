@@ -27,6 +27,7 @@ type globalOptions struct {
 	Schemas        []string
 	ExcludeSchemas []string
 	MinRows        int64
+	MaxTables      int
 	MinStatsAge    time.Duration
 	Verbose        bool
 }
@@ -64,7 +65,8 @@ func init() {
 	pf.DurationVar(&opts.Timeout, "timeout", 30*time.Second, "per-statement timeout")
 	pf.StringSliceVar(&opts.Schemas, "schemas", nil, "only analyze these schemas (default: all non-system)")
 	pf.StringSliceVar(&opts.ExcludeSchemas, "exclude-schemas", nil, "skip these schemas")
-	pf.Int64Var(&opts.MinRows, "min-rows", 10000, "ignore tables with fewer estimated rows")
+	pf.Int64Var(&opts.MinRows, "min-rows", 1000, "ignore tables with fewer estimated rows")
+	pf.IntVar(&opts.MaxTables, "max-tables", 2000, "on wide schemas, analyse only this many tables, chosen by scan pressure")
 	pf.DurationVar(&opts.MinStatsAge, "min-stats-age", time.Hour, "warn and lower confidence when stats are younger than this")
 	pf.BoolVarP(&opts.Verbose, "verbose", "v", false, "log progress to stderr")
 }

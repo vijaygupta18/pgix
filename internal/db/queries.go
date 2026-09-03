@@ -37,7 +37,14 @@ ORDER BY name`
 
 	SQLSharedPreloadLibraries = `SHOW shared_preload_libraries`
 
-	SQLTrackActivityQuerySize = `SELECT current_setting('track_activity_query_size')::int`
+	// track_activity_query_size is a memory-unit GUC: current_setting() renders it
+	// as e.g. '4kB', so read the raw integer (in the GUC's own unit) from
+	// pg_settings and normalise it to bytes via the unit column.
+	SQLTrackActivityQuerySize = `SELECT (setting::bigint * CASE unit
+                WHEN 'B' THEN 1 WHEN 'kB' THEN 1024
+                WHEN 'MB' THEN 1024*1024 WHEN 'GB' THEN 1024*1024*1024
+                ELSE 1 END)::int
+        FROM pg_settings WHERE name = 'track_activity_query_size'`
 
 	SQLStatsReset = `SELECT stats_reset FROM pg_stat_database WHERE datname = current_database()`
 

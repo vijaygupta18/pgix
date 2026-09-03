@@ -1,7 +1,7 @@
 // Command gen loads synthetic e-commerce data into a database that has been
 // prepared with testdata/ecommerce/schema.sql.
 //
-//	go run ./testdata/ecommerce/gen -dsn postgres://pgix:pgix@localhost:5499/pgix -scale 1
+//	cd testdata/ecommerce && go run ./gen -dsn postgres://pgix:pgix@localhost:5499/pgix -scale 1
 //
 // Scale 1 ≈ 20k customers, 5k products, 100k orders (~250k order items),
 // 1M events. Data is written with COPY and ANALYZE runs at the end.
