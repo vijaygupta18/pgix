@@ -173,19 +173,25 @@ WHERE d.datname = current_database()
 ORDER BY s.total_exec_time DESC
 LIMIT $1`
 
-	// SQLActivity samples currently executing statements (used by the sampler).
+	// SQLActivity samples currently executing statements.
+	//
+	// pgix excludes its own backend and, by application_name, any other pgix
+	// session, so a sampler never records itself and mistake its own
+	// collection for the workload. How long each statement has been running
+	// is returned too, which is what lets sample counts be turned into
+	// rough call counts.
 	SQLActivity = `
 SELECT
   coalesce(query_id, 0),
   query,
-  state,
-  datname,
-  usename
+  coalesce(extract(epoch FROM (clock_timestamp() - query_start)) * 1000, 0)::bigint
 FROM pg_stat_activity
 WHERE datname = current_database()
   AND pid <> pg_backend_pid()
   AND state = 'active'
-  AND backend_type = 'client backend'`
+  AND backend_type = 'client backend'
+  AND coalesce(application_name, '') <> 'pgix'
+  AND query <> ''`
 )
 
 // Hypothetical-index validation (hypopg). These are session-local and never

@@ -10,6 +10,7 @@ import (
 	"github.com/pgix/pgix/internal/collector"
 	"github.com/pgix/pgix/internal/report"
 	"github.com/pgix/pgix/internal/validator"
+	"github.com/pgix/pgix/internal/workload"
 )
 
 var analyzeOpts struct {
@@ -19,6 +20,7 @@ var analyzeOpts struct {
 	Validate        string
 	HotLimit        int
 	Partial         bool
+	Workload        string
 	ValidateQueries int
 	ValidateSeconds int
 }
@@ -51,6 +53,8 @@ func init() {
 	f.IntVar(&analyzeOpts.HotLimit, "hot-tables", 20, "number of hot tables to show")
 	f.IntVar(&analyzeOpts.ValidateQueries, "validate-queries", 5, "queries to plan per candidate during validation")
 	f.IntVar(&analyzeOpts.ValidateSeconds, "validate-timeout", 60, "seconds allowed for the whole validation run")
+	f.StringVar(&analyzeOpts.Workload, "workload", "",
+		"use a recording made by `pgix sample` instead of pg_stat_statements")
 	f.BoolVar(&analyzeOpts.Partial, "partial", false, "propose partial indexes when a query pins a column to a literal")
 	rootCmd.AddCommand(analyzeCmd)
 }
@@ -59,7 +63,19 @@ func runAnalyze(cmd *cobra.Command) error {
 	if analyzeOpts.Source != "auto" && analyzeOpts.Source != "pss" && analyzeOpts.Source != "table" {
 		return exitWith(exitUsage, "unsupported --source %q", analyzeOpts.Source)
 	}
-	snaps, err := collectAll(cmd.Context(), analyzeOpts.Source == "table")
+	var recording *workload.Workload
+	if analyzeOpts.Workload != "" {
+		var err error
+		recording, err = workload.Load(analyzeOpts.Workload)
+		if err != nil {
+			return err
+		}
+		logf("loaded %s: %s", analyzeOpts.Workload, recording.Summary())
+	}
+
+	// A recording supplies the workload, so there is no need to read
+	// pg_stat_statements from the server as well.
+	snaps, err := collectAll(cmd.Context(), analyzeOpts.Source == "table" || recording != nil)
 	if err != nil {
 		return err
 	}
@@ -67,6 +83,13 @@ func runAnalyze(cmd *cobra.Command) error {
 	statements := 0
 	for _, s := range snaps {
 		statements += len(s.Statements)
+	}
+	if recording != nil {
+		r.Warnings = append(r.Warnings, recording.Describe())
+		if err := workloadReportWith(cmd.Context(), r, snaps, recording); err != nil {
+			return err
+		}
+		return writeReport(r)
 	}
 	if analyzeOpts.Source == "pss" && statements == 0 {
 		return exitWith(exitUnusable, "--source pss requested but no pg_stat_statements rows were readable")
@@ -92,7 +115,15 @@ func tableOnlyReport(r *report.Report, snaps []*collector.Snapshot) {
 // candidates, score them and rank. When the workload yields nothing usable it
 // falls back to the table-only view rather than printing an empty report.
 func workloadReport(ctx context.Context, r *report.Report, snaps []*collector.Snapshot) error {
+	return workloadReportWith(ctx, r, snaps, nil)
+}
+
+// workloadReportWith runs the analysis, optionally against a recording rather
+// than the server's own statement statistics.
+func workloadReportWith(ctx context.Context, r *report.Report, snaps []*collector.Snapshot,
+	recording *workload.Workload) error {
 	res := advisor.Missing(snaps, advisor.MissingOptions{
+		Workload:           recording,
 		MinRows:            opts.MinRows,
 		MaxRecommendations: analyzeOpts.MaxIndexes,
 		MinNet:             analyzeOpts.MinGain,

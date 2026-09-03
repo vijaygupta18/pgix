@@ -67,8 +67,35 @@ pgix check      --dsn postgres://user@host/db   # can pgix work here?
 pgix analyze    --dsn postgres://user@host/db   # what indexes are missing?
 pgix unused     --dsn postgres://user@host/db   # what can I drop?
 pgix duplicates --dsn postgres://user@host/db   # what is redundant?
+pgix sample     --dsn postgres://user@host/db   # record the workload without pg_stat_statements
 pgix serve                                      # the web interface
 ```
+
+### Without pg_stat_statements
+
+That extension needs a line in `postgresql.conf` and a restart, which on a
+managed service can mean a maintenance window. Where it is missing, record the
+workload by watching what is running:
+
+```
+pgix sample  --dsn ... --duration 10m --out workload.json.gz
+pgix analyze --dsn ... --workload workload.json.gz
+```
+
+A query that runs constantly appears in most samples; one that runs rarely
+appears in few. The counts are estimates rather than exact call counts, and
+every recommendation built from them is marked with lower confidence.
+
+### Checking a recommendation yourself
+
+```
+pgix explain-candidate --dsn ... \
+  --index "shop.orders(customer_id, created_at DESC)" \
+  --query "SELECT id FROM shop.orders WHERE customer_id = 42 ORDER BY created_at DESC LIMIT 20"
+```
+
+It creates the index hypothetically and prints the plan with and without it,
+which answers the only question that matters: would the planner use this?
 
 Pass `--dsn` once per node to analyse a primary and its replicas together:
 
@@ -182,10 +209,12 @@ those three and nothing else.
 ## Development
 
 ```
-make build        # build the binary
-make test         # unit tests
-make integration  # against a throwaway PostgreSQL in Docker
+make build   # build the binary
+make test    # unit tests
 ```
+
+The web interface has its own notes and a browser-driven test in
+[web/README.md](web/README.md).
 
 ## Licence
 

@@ -10,6 +10,7 @@ import (
 	"github.com/pgix/pgix/internal/parser"
 	"github.com/pgix/pgix/internal/report"
 	"github.com/pgix/pgix/internal/scorer"
+	"github.com/pgix/pgix/internal/workload"
 )
 
 // MissingOptions tunes the missing-index analysis.
@@ -29,6 +30,9 @@ type MissingOptions struct {
 	// MaxTables limits how many tables are considered on very wide schemas,
 	// keeping the analysis bounded. Tables are chosen by scan pressure.
 	MaxTables int
+	// Workload, when set, replaces whatever the nodes reported with a
+	// recording made by the sample command.
+	Workload *workload.Workload
 }
 
 func (o MissingOptions) withDefaults() MissingOptions {
@@ -45,6 +49,35 @@ func (o MissingOptions) withDefaults() MissingOptions {
 		o.MaxTables = 2000
 	}
 	return o
+}
+
+// FromWorkload converts a sampled recording into the statement form the
+// analysis works from, so a sampled workload and pg_stat_statements follow
+// exactly the same path from here on.
+func FromWorkload(w *workload.Workload) []collector.Statement {
+	if w == nil {
+		return nil
+	}
+	out := make([]collector.Statement, 0, len(w.Queries))
+	for _, q := range w.Queries {
+		text := q.SQL
+		if q.Literals != "" {
+			// A recording kept with literals lets partial index candidates be
+			// generated, which the normalised form cannot support.
+			text = q.Literals
+		}
+		mean := 0.0
+		if q.EstimatedCalls > 0 {
+			mean = q.TotalTimeMS / float64(q.EstimatedCalls)
+		}
+		out = append(out, collector.Statement{
+			Query:         text,
+			Calls:         q.EstimatedCalls,
+			TotalExecTime: q.TotalTimeMS,
+			MeanExecTime:  mean,
+		})
+	}
+	return out
 }
 
 // MissingResult carries the recommendations plus anything the caller should
@@ -74,6 +107,15 @@ func Missing(snaps []*collector.Snapshot, opts MissingOptions) MissingResult {
 	}
 
 	merged := mergeSnapshots(snaps)
+	if opts.Workload != nil {
+		merged.statements = FromWorkload(opts.Workload)
+		// Sampling gives estimates, not counts, which the scorer reflects as
+		// lower confidence.
+		merged.sampled = true
+		if d := opts.Workload.Duration().Seconds(); d > 0 {
+			merged.windowSeconds = d
+		}
+	}
 	if len(merged.statements) == 0 {
 		return res
 	}
