@@ -53,12 +53,35 @@ would cost to maintain.
 
 ## Install
 
+The quickest way is the container, which needs nothing else installed:
+
+```
+docker run -d --name pgix -p 127.0.0.1:8777:8777 \
+  -v pgix-data:/var/lib/pgix -e PGIX_TOKEN=pick-something \
+  vijaygupta18/pgix:latest
+```
+
+Then open `http://127.0.0.1:8777/?token=pick-something`.
+
+This repository has a script that does the same thing and remembers the
+token for you:
+
+```
+./scripts/run.sh          # pull, start, and print the URL
+./scripts/run.sh --logs   # follow the output
+./scripts/run.sh --stop   # stop it, keeping your configured databases
+```
+
+The volume matters. pgix keeps the databases you configure and the analyses it
+has run on disk, so without it a restart loses everything you set up.
+
+To build from source instead:
+
 ```
 go install github.com/pgix/pgix@latest
 ```
 
-Or download a binary from the releases page. It is a single static file with
-no runtime to install.
+It is a single static binary with no runtime to install.
 
 ## Use
 
@@ -215,6 +238,34 @@ make test    # unit tests
 
 The web interface has its own notes and a browser-driven test in
 [web/README.md](web/README.md).
+
+## Running it on Kubernetes
+
+```
+./scripts/deploy.sh --image vijaygupta18/pgix:latest
+```
+
+It prints the cluster and namespace it is about to change and waits for you to
+confirm, then applies a single replica with a persistent volume and waits for
+the rollout. Add `--dry-run` to see the manifests without applying anything.
+
+The service is deliberately `ClusterIP`. pgix holds database credentials and
+has no user accounts, so reaching it should take a port-forward or an ingress
+with authentication in front of it:
+
+```
+kubectl -n pgix port-forward svc/pgix 8777:8777
+```
+
+Put database passwords in the secret rather than in connection strings, so the
+volume that gets snapshotted holds nothing sensitive:
+
+```
+kubectl -n pgix patch secret pgix --type merge \
+  -p '{"stringData":{"PGPASSWORD_PROD":"..."}}'
+```
+
+then use `postgres://user:${PGPASSWORD_PROD}@host:5432/dbname`.
 
 ## Licence
 
