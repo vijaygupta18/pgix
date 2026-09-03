@@ -200,11 +200,29 @@ func generateToken() string {
 }
 
 // withAuth enforces the access token when one is in use.
+//
+// A token that only arrives in the query string is not enough on its own. The
+// browser is given the token when it loads the page, but it then requests the
+// stylesheet and the scripts by their own URLs, with no token on them, and
+// those requests would be refused. The result is a page of unstyled HTML with
+// no working interface at all.
+//
+// So a request that authenticates by query string also gets a session cookie,
+// and every subsequent request carries it automatically. The cookie is
+// host-only, unreadable from scripts, and marked SameSite=Lax so another site
+// cannot use it to make requests on the user's behalf.
 func (s *Server) withAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.token != "" && !s.authorized(r) {
-			http.Error(w, "unauthorized: append ?token=... to the URL", http.StatusUnauthorized)
-			return
+		if s.token != "" {
+			if !s.authorized(r) {
+				http.Error(w,
+					"unauthorized: open the URL pgix printed at startup, which includes ?token=...",
+					http.StatusUnauthorized)
+				return
+			}
+			if r.URL.Query().Get("token") != "" {
+				s.setSessionCookie(w, r)
+			}
 		}
 		// The interface holds database credentials, so it must never be
 		// framed by another site or have its responses guessed at.
@@ -212,6 +230,25 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		next.ServeHTTP(w, r)
+	})
+}
+
+// setSessionCookie remembers a valid token for the rest of the session, so
+// the browser can fetch assets that carry no token of their own.
+func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie("pgix_token"); err == nil && c.Value == s.token {
+		return // already set
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     "pgix_token",
+		Value:    s.token,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		// Secure is not set: pgix serves plain HTTP, and a Secure cookie
+		// would simply never be stored, putting us back where we started.
+		// Anyone able to read traffic to this address can read the token
+		// from the URL anyway.
 	})
 }
 

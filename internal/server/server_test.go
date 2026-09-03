@@ -518,3 +518,90 @@ func reportWith(table, column string) *report.Report {
 		}},
 	}
 }
+
+// TestAssetsLoadInTokenMode covers a bug that made the whole interface
+// unusable whenever a token was required, which is always the case in a
+// container.
+//
+// The browser is handed the token when it loads the page, but it then fetches
+// the stylesheet and the scripts by their own URLs, which carry no token.
+// Those requests were refused, so the user got a page of unstyled HTML and no
+// working interface. A curl of the API kept passing, because curl was given
+// the token every time.
+func TestAssetsLoadInTokenMode(t *testing.T) {
+	store, _ := config.Open(filepath.Join(t.TempDir(), "config.json"))
+	srv, err := New(Options{
+		Addr: "0.0.0.0:8777", AllowRemote: true, Token: "secret",
+		Store: store, Logger: log.New(io.Discard, "", 0),
+		Assets: fstest.MapFS{
+			"index.html": &fstest.MapFile{Data: []byte(`<link rel="stylesheet" href="/app.css">`)},
+			"app.css":    &fstest.MapFile{Data: []byte("body{}")},
+			"app.js":     &fstest.MapFile{Data: []byte("export {}")},
+		},
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer srv.Close()
+	handler := srv.Handler()
+
+	// Loading the page with the token must hand back a session cookie.
+	page := do(t, handler, "GET", "/?token=secret", nil)
+	if page.Code != http.StatusOK {
+		t.Fatalf("page = %d", page.Code)
+	}
+
+	var session *http.Cookie
+	for _, c := range page.Result().Cookies() {
+		if c.Name == "pgix_token" {
+			session = c
+		}
+	}
+	if session == nil {
+		t.Fatal("no session cookie was set, so assets will be refused")
+	}
+	if !session.HttpOnly {
+		t.Error("the session cookie should not be readable from scripts")
+	}
+	if session.SameSite != http.SameSiteLaxMode {
+		t.Error("the session cookie should be SameSite=Lax")
+	}
+
+	// Now the browser fetches assets the way it actually does: by plain URL,
+	// carrying only the cookie.
+	for _, path := range []string{"/app.css", "/app.js"} {
+		req := httptest.NewRequest("GET", path, nil)
+		req.AddCookie(session)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s with the session cookie = %d, want 200: the interface would render unstyled",
+				path, rec.Code)
+		}
+	}
+
+	// Without the cookie or a token, everything is still refused.
+	if rec := do(t, handler, "GET", "/app.css", nil); rec.Code != http.StatusUnauthorized {
+		t.Errorf("/app.css with no credentials = %d, want 401", rec.Code)
+	}
+
+	// A wrong cookie must not be accepted.
+	req := httptest.NewRequest("GET", "/app.css", nil)
+	req.AddCookie(&http.Cookie{Name: "pgix_token", Value: "wrong"})
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("/app.css with a wrong cookie = %d, want 401", rec.Code)
+	}
+}
+
+func TestNoCookieIssuedOnLoopback(t *testing.T) {
+	// With no token in use there is nothing to remember.
+	_, handler := newTestServer(t)
+	rec := do(t, handler, "GET", "/", nil)
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == "pgix_token" {
+			t.Error("a cookie was set even though no token is required")
+		}
+	}
+}
