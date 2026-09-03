@@ -5,3 +5,4 @@
 /dist/
 coverage.*
 pgix-tmp
+.browser-test-out/
