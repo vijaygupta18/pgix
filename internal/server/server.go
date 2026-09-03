@@ -213,6 +213,20 @@ func generateToken() string {
 // cannot use it to make requests on the user's behalf.
 func (s *Server) withAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The health endpoint is deliberately unauthenticated. A container
+		// orchestrator has to be able to ask whether the process is alive,
+		// and it has nowhere to get a token from: Kubernetes does not expand
+		// environment variables inside probe headers, so a probe that needed
+		// one would send the literal text and be refused forever, leaving the
+		// pod permanently unready. The endpoint answers "ok" and reveals
+		// nothing about the databases or the configuration.
+		if r.URL.Path == "/healthz" {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			_, _ = w.Write([]byte("ok\n"))
+			return
+		}
+
 		if s.token != "" {
 			if !s.authorized(r) {
 				http.Error(w,

@@ -605,3 +605,40 @@ func TestNoCookieIssuedOnLoopback(t *testing.T) {
 		}
 	}
 }
+
+// TestHealthEndpointNeedsNoToken covers why the endpoint exists at all.
+//
+// Kubernetes does not expand environment variables inside probe headers, so a
+// readiness probe cannot carry the access token. Pointing one at an
+// authenticated path makes the kubelet send a literal "$(PGIX_TOKEN)", get a
+// 401, and mark the pod unready forever, which is exactly what happened the
+// first time this was deployed.
+func TestHealthEndpointNeedsNoToken(t *testing.T) {
+	store, _ := config.Open(filepath.Join(t.TempDir(), "config.json"))
+	srv, err := New(Options{
+		Addr: "0.0.0.0:8777", AllowRemote: true, Token: "secret",
+		Store: store, Assets: fstest.MapFS{}, Logger: log.New(io.Discard, "", 0),
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer srv.Close()
+
+	rec := do(t, srv.Handler(), "GET", "/healthz", nil)
+	if rec.Code != http.StatusOK {
+		t.Errorf("/healthz without a token = %d, want 200", rec.Code)
+	}
+	if body := rec.Body.String(); !strings.Contains(body, "ok") {
+		t.Errorf("/healthz body = %q", body)
+	}
+
+	// It must stay boring: no configuration, no database names, no token.
+	if strings.Contains(rec.Body.String(), "secret") {
+		t.Error("/healthz leaked the token")
+	}
+
+	// Everything else still needs credentials.
+	if rec := do(t, srv.Handler(), "GET", "/api/clusters", nil); rec.Code != http.StatusUnauthorized {
+		t.Errorf("the health endpoint must not open anything else: /api/clusters = %d", rec.Code)
+	}
+}

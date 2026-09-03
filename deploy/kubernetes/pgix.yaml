@@ -111,16 +111,18 @@ spec:
             - name: tmp
               mountPath: /tmp
           readinessProbe:
+            # /healthz is unauthenticated on purpose. Kubernetes does not
+            # expand environment variables inside probe headers, so a probe
+            # against an authenticated path sends the literal "$(PGIX_TOKEN)",
+            # is refused, and leaves the pod unready forever.
             httpGet:
-              path: /api/settings
+              path: /healthz
               port: http
-              httpHeaders:
-                - name: Authorization
-                  value: Bearer $(PGIX_TOKEN)
             initialDelaySeconds: 2
             periodSeconds: 10
           livenessProbe:
-            tcpSocket:
+            httpGet:
+              path: /healthz
               port: http
             initialDelaySeconds: 10
             periodSeconds: 20
