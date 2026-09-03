@@ -96,19 +96,19 @@ func (i Index) IncludeColumns() []string {
 
 // Column is one attribute with its pg_stats row when available.
 type Column struct {
-	Schema      string   `json:"schema"`
-	Table       string   `json:"table"`
-	Num         int16    `json:"attnum"`
-	Name        string   `json:"name"`
-	Type        string   `json:"type"`
-	TypeOID     uint32   `json:"type_oid"`
-	NotNull     bool     `json:"not_null"`
-	HasStats    bool     `json:"has_stats"`
-	NullFrac    float64  `json:"null_frac"`
-	NDistinct   float64  `json:"n_distinct"` // pg_stats semantics: <0 means fraction of rows
-	Correlation float64  `json:"correlation"`
-	AvgWidth    int      `json:"avg_width"`
-	TopMCVFreq  float64  `json:"top_mcv_freq"`
+	Schema      string    `json:"schema"`
+	Table       string    `json:"table"`
+	Num         int16     `json:"attnum"`
+	Name        string    `json:"name"`
+	Type        string    `json:"type"`
+	TypeOID     uint32    `json:"type_oid"`
+	NotNull     bool      `json:"not_null"`
+	HasStats    bool      `json:"has_stats"`
+	NullFrac    float64   `json:"null_frac"`
+	NDistinct   float64   `json:"n_distinct"` // pg_stats semantics: <0 means fraction of rows
+	Correlation float64   `json:"correlation"`
+	AvgWidth    int       `json:"avg_width"`
+	TopMCVFreq  float64   `json:"top_mcv_freq"`
 	MCVFreqs    []float64 `json:"-"`
 }
 
