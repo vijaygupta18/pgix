@@ -77,6 +77,11 @@ type LiveTable struct {
 	// Totals since the statistics were last reset.
 	SeqScans int64 `json:"seq_scans_total"`
 	IdxScans int64 `json:"idx_scans_total"`
+	// SeqTupRead is how many rows sequential scans have read in total. This
+	// is the honest measure of scan pressure: a tiny lookup table gets
+	// scanned constantly and costs nothing, while one large scan can read
+	// more rows than a thousand small ones.
+	SeqTupRead int64 `json:"seq_tup_read_total"`
 	// Sparkline holds recent sequential tuple rates for a small chart.
 	Sparkline []float64 `json:"sparkline,omitempty"`
 }
@@ -339,6 +344,7 @@ func readLive(ctx context.Context, node *db.Node, state *liveState) (*LiveSnapsh
 
 		t.SeqScans = cur.seqScan
 		t.IdxScans = cur.idxScan
+		t.SeqTupRead = cur.seqTupRead
 
 		if haveBaseline {
 			if prev, ok := state.prev[key]; ok {
@@ -369,15 +375,20 @@ func readLive(ctx context.Context, node *db.Node, state *liveState) (*LiveSnapsh
 		snap.TransactionsSec = rate(cur.xact-state.prevDB.xact, elapsed)
 	}
 
-	// Order by sequential pressure, falling back to accumulated totals
-	// before the first delta is available, so the list is useful on the very
-	// first tick rather than alphabetical.
+	// Order by sequential pressure, falling back to accumulated totals before
+	// the first delta arrives, so the list is useful on the very first tick.
+	//
+	// The fallback counts rows read, not scans. Ordering by scan count puts
+	// tiny lookup tables at the top, because the planner sequentially scans a
+	// 24 KiB table thousands of times and that costs nothing, while a single
+	// scan of a 300 MiB table reads more rows than all of them together. Rows
+	// read is what actually hurts, and it is what an index would remove.
 	sort.SliceStable(tables, func(i, j int) bool {
 		if tables[i].SeqTuplesPerSec != tables[j].SeqTuplesPerSec {
 			return tables[i].SeqTuplesPerSec > tables[j].SeqTuplesPerSec
 		}
-		if tables[i].SeqScans != tables[j].SeqScans {
-			return tables[i].SeqScans > tables[j].SeqScans
+		if tables[i].SeqTupRead != tables[j].SeqTupRead {
+			return tables[i].SeqTupRead > tables[j].SeqTupRead
 		}
 		return tables[i].Bytes > tables[j].Bytes
 	})
