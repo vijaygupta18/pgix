@@ -1,0 +1,268 @@
+// Package server hosts the pgix web interface.
+//
+// Everything it does against a database goes through the load governor, so
+// adding databases to the interface cannot multiply the load any one of them
+// sees, and an idle browser tab costs nothing at all: with no client
+// listening, nothing is collected.
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/pgix/pgix/internal/config"
+	"github.com/pgix/pgix/internal/load"
+)
+
+// Options configures the server.
+type Options struct {
+	// Addr is the listen address. Anything but a loopback address requires
+	// AllowRemote, because the configuration holds database credentials and
+	// the interface has no user accounts.
+	Addr string
+	// AllowRemote permits binding a non-loopback address, which turns on
+	// token authentication.
+	AllowRemote bool
+	// Token authenticates requests when listening off loopback. Generated
+	// when empty.
+	Token string
+	// Store is the configuration.
+	Store *config.Store
+	// Assets is the embedded web interface.
+	Assets fs.FS
+	// Version is reported to the interface.
+	Version string
+	// Logger receives operational messages.
+	Logger *log.Logger
+}
+
+// Server is the running web interface.
+type Server struct {
+	opts     Options
+	mux      *http.ServeMux
+	governor *load.Governor
+	runs     *runStore
+	live     *liveHub
+	probes   *probeCache
+	sched    *scheduler
+	token    string
+}
+
+// New builds a server.
+func New(opts Options) (*Server, error) {
+	if opts.Store == nil {
+		return nil, errors.New("server: a configuration store is required")
+	}
+	if opts.Logger == nil {
+		opts.Logger = log.New(log.Writer(), "", log.LstdFlags)
+	}
+	if opts.Addr == "" {
+		opts.Addr = "127.0.0.1:8777"
+	}
+
+	if err := checkBind(opts.Addr, opts.AllowRemote); err != nil {
+		return nil, err
+	}
+
+	settings := opts.Store.Settings()
+	duty := settings.DutyCyclePercent / 100
+	if duty <= 0 {
+		duty = load.DefaultDutyCycle
+	}
+
+	s := &Server{
+		opts: opts,
+		mux:  http.NewServeMux(),
+		governor: load.NewGovernor(load.Options{
+			DutyCycle:   duty,
+			MinInterval: time.Duration(settings.RefreshSeconds) * time.Second,
+		}),
+		probes: newProbeCache(),
+		token:  opts.Token,
+	}
+
+	runs, err := newRunStore(opts.Store.Path())
+	if err != nil {
+		return nil, err
+	}
+	s.runs = runs
+	s.live = newLiveHub(s)
+	s.sched = newScheduler(s)
+
+	if !isLoopback(opts.Addr) && s.token == "" {
+		s.token = generateToken()
+	}
+
+	s.routes()
+	return s, nil
+}
+
+// Token returns the access token, empty when listening on loopback.
+func (s *Server) Token() string { return s.token }
+
+// URL is the address to open in a browser, including the token when one is
+// required.
+func (s *Server) URL() string {
+	scheme := "http://"
+	addr := s.opts.Addr
+	if strings.HasPrefix(addr, ":") {
+		addr = "localhost" + addr
+	}
+	if s.token != "" {
+		return scheme + addr + "/?token=" + s.token
+	}
+	return scheme + addr + "/"
+}
+
+// Handler returns the HTTP handler, exported for tests.
+func (s *Server) Handler() http.Handler { return s.withAuth(s.mux) }
+
+// ListenAndServe runs until the context is cancelled.
+func (s *Server) ListenAndServe(ctx context.Context) error {
+	srv := &http.Server{
+		Addr:              s.opts.Addr,
+		Handler:           s.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		// No write timeout: the live and progress endpoints stream for as
+		// long as a browser tab stays open.
+		IdleTimeout: 120 * time.Second,
+	}
+
+	go s.sched.run(ctx)
+
+	errc := make(chan error, 1)
+	go func() { errc <- srv.ListenAndServe() }()
+
+	select {
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		return srv.Shutdown(shutdownCtx)
+	case err := <-errc:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	}
+}
+
+// Close releases resources held by the server.
+func (s *Server) Close() {
+	s.live.stopAll()
+	s.probes.close()
+}
+
+// checkBind refuses to expose credentials on a network interface by accident.
+func checkBind(addr string, allowRemote bool) error {
+	if isLoopback(addr) || allowRemote {
+		return nil
+	}
+	return fmt.Errorf(
+		"refusing to listen on %s: the configuration holds database credentials and pgix has no user accounts.\n"+
+			"Bind a loopback address, or pass --allow-remote to accept the risk, which enables token authentication",
+		addr)
+}
+
+// isLoopback reports whether an address is limited to this machine.
+func isLoopback(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	switch host {
+	case "", "localhost":
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// generateToken produces an unguessable access token.
+func generateToken() string {
+	buf := make([]byte, 24)
+	if _, err := rand.Read(buf); err != nil {
+		// A predictable token would be worse than none, so fail loudly by
+		// producing one that cannot match anything.
+		return "token-generation-failed"
+	}
+	return hex.EncodeToString(buf)
+}
+
+// withAuth enforces the access token when one is in use.
+func (s *Server) withAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.token != "" && !s.authorized(r) {
+			http.Error(w, "unauthorized: append ?token=... to the URL", http.StatusUnauthorized)
+			return
+		}
+		// The interface holds database credentials, so it must never be
+		// framed by another site or have its responses guessed at.
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// authorized checks the token in the query string or the Authorization
+// header, comparing in constant time.
+func (s *Server) authorized(r *http.Request) bool {
+	given := r.URL.Query().Get("token")
+	if given == "" {
+		if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+			given = strings.TrimPrefix(h, "Bearer ")
+		}
+	}
+	if given == "" {
+		if c, err := r.Cookie("pgix_token"); err == nil {
+			given = c.Value
+		}
+	}
+	return subtle.ConstantTimeCompare([]byte(given), []byte(s.token)) == 1
+}
+
+// writeJSON sends a JSON response.
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	if v == nil {
+		return
+	}
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		// The status line is already sent, so there is nothing to do but
+		// stop writing.
+		return
+	}
+}
+
+// writeError sends a JSON error, which the interface renders directly, so the
+// message must read as something a person can act on.
+func writeError(w http.ResponseWriter, status int, format string, args ...any) {
+	writeJSON(w, status, map[string]string{"error": fmt.Sprintf(format, args...)})
+}
+
+// decodeJSON reads a request body into v.
+func decodeJSON(r *http.Request, v any) error {
+	defer r.Body.Close()
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("could not read the request: %w", err)
+	}
+	return nil
+}
+
+func (s *Server) logf(format string, args ...any) {
+	s.opts.Logger.Printf(format, args...)
+}

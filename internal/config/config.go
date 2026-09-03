@@ -183,6 +183,22 @@ func Open(path string) (*Store, error) {
 	if len(data) == 0 {
 		return s, nil
 	}
+
+	// An encrypted file needs the key before it can be parsed. Detecting the
+	// envelope rather than requiring a flag means encryption can be turned on
+	// for an existing installation without a migration.
+	if isEncrypted(data) {
+		key := encryptionKey()
+		if key == nil {
+			return nil, ErrKeyRequired
+		}
+		plain, err := decrypt(data, key)
+		if err != nil {
+			return nil, err
+		}
+		data = plain
+	}
+
 	if err := json.Unmarshal(data, &s.file); err != nil {
 		return nil, fmt.Errorf("parse config %s: %w", path, err)
 	}
@@ -352,6 +368,17 @@ func (s *Store) save() error {
 		return fmt.Errorf("encode config: %w", err)
 	}
 	data = append(data, '\n')
+
+	// Encrypt when a key is configured. This matters most in a container,
+	// where the file lives on a volume that outlives the process and gets
+	// snapshotted and backed up.
+	if key := encryptionKey(); key != nil {
+		sealed, err := encrypt(data, key)
+		if err != nil {
+			return fmt.Errorf("encrypt config: %w", err)
+		}
+		data = sealed
+	}
 
 	dir := filepath.Dir(s.path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
