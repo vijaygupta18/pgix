@@ -7,6 +7,7 @@
 import { h, text, clear, fmt } from '/dom.js';
 import { getClusters, navigate } from '/app.js';
 import { openClusterForm } from '/views/form.js';
+import { removeButton } from '/views/remove.js';
 
 export async function renderOverview(root) {
   clear(root);
@@ -68,12 +69,21 @@ function table(clusters) {
     const schedule = h('td', { class: 'nowrap faint' },
       text(c.schedule && c.schedule.describe ? c.schedule.describe : 'only when you ask'));
 
+    // The row actions stay quiet until the row is hovered or focused, so the
+    // table reads as information rather than as a wall of buttons.
+    const actions = h('td', { class: 'row-actions nowrap' },
+      h('button', {
+        class: 'btn btn-sm',
+        onclick: (e) => { e.stopPropagation(); openClusterForm(c); },
+      }, text('Edit')),
+      removeButton(c));
+
     const row = h('tr', {
       onclick: open,
       style: 'cursor:pointer',
       tabindex: '0',
       onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } },
-    }, status, name, finding, analysed, schedule);
+    }, status, name, finding, analysed, schedule, actions);
 
     body.append(row);
   }
@@ -85,7 +95,8 @@ function table(clusters) {
         h('th', {}, text('Database')),
         h('th', {}, text('Findings')),
         h('th', {}, text('Last analysed')),
-        h('th', {}, text('Schedule')))),
+        h('th', {}, text('Schedule')),
+        h('th', {}, text('')))),
       body));
 }
 

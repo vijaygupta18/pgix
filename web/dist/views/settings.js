@@ -8,6 +8,7 @@ import { h, text, clear, fill, add, fmt } from '/dom.js';
 import { api } from '/api.js';
 import { toast, refreshClusters, navigate, getCluster } from '/app.js';
 import { openClusterForm } from '/views/form.js';
+import { removeAndGoHome } from '/views/remove.js';
 
 const PRESETS = [
   { id: 'manual', label: 'Manual', schedule: { mode: 'manual' } },
@@ -216,32 +217,12 @@ function dangerCard(id, cluster) {
   return h('div', { class: 'card' },
     h('h3', { style: 'margin-top:0' }, text('Remove')),
     h('p', { class: 'muted' }, text(
-      `Removing ${name} deletes it from pgix only. Your database and its indexes are untouched.`)),
-    h('button', {
+      `Removing ${name} deletes it from pgix only. Your database, its data and `
+      + 'its indexes are untouched: pgix has never written to it.')),
+    removeAndGoHome(cluster || { id, name }, {
       class: 'btn btn-danger',
-      onclick: async (e) => {
-        const button = e.currentTarget;
-        if (button.dataset.confirming !== 'yes') {
-          // Confirming inline avoids a modal on top of a modal, and makes the
-          // consequence explicit before the second press.
-          button.dataset.confirming = 'yes';
-          button.textContent = 'Press again to remove';
-          setTimeout(() => {
-            button.dataset.confirming = '';
-            button.textContent = 'Remove this database';
-          }, 5000);
-          return;
-        }
-        try {
-          await api.delete(`/api/clusters/${encodeURIComponent(id)}`);
-          toast(`Removed ${name}`, 'ok');
-          await refreshClusters();
-          navigate('/');
-        } catch (err) {
-          toast(err.message, 'error');
-        }
-      },
-    }, text('Remove this database')));
+      label: 'Remove this database',
+    }));
 }
 
 function debounceLocal(fn, ms) {

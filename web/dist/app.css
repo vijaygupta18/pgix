@@ -278,6 +278,25 @@ td.num, th.num { text-align: right; }
 .live-table col.c-rate { width: 116px; }
 .live-table col.c-size { width: 96px; }
 
+/* Row actions stay quiet until the row is hovered or focused, so a table of
+   databases reads as information rather than as a wall of buttons. They are
+   never hidden outright: keyboard users must be able to reach them, and
+   opacity keeps them in the tab order and in the accessibility tree. */
+.row-actions { opacity: 0; transition: opacity .12s ease; text-align: right; }
+tr:hover .row-actions,
+tr:focus-within .row-actions { opacity: 1; }
+@media (hover: none) { .row-actions { opacity: 1; } }
+
+/* A destructive button mid-confirmation. The colour change is deliberate:
+   the second press is the one that acts, so it should not look identical to
+   the first. */
+.btn-arming {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  color: var(--danger);
+  font-weight: 600;
+}
+
 /* ---------- Pills and badges ---------- */
 
 .pill {

@@ -11,6 +11,7 @@ import { getCluster, navigate, toast, refreshClusters } from '/app.js';
 import { renderRecommendations, renderUnused, renderDuplicates } from '/views/findings.js';
 import { renderSettings } from '/views/settings.js';
 import { openClusterForm } from '/views/form.js';
+import { removeAndGoHome } from '/views/remove.js';
 
 const TABS = [
   { id: 'live', label: 'Live' },
@@ -98,6 +99,7 @@ function renderHead(head, cluster, state) {
         class: 'btn',
         onclick: () => openClusterForm(cluster),
       }, text('Edit')),
+      removeAndGoHome(cluster, { class: 'btn btn-danger' }),
       h('button', {
         class: 'btn btn-primary',
         id: 'run-analysis',
